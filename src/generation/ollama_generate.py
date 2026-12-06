@@ -38,8 +38,8 @@ EXTRACT_PROMPT = ChatPromptTemplate.from_messages([
 def _pick_top_payload(top_chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not top_chunks:
         return {}
-    top_sorted = sorted(top_chunks, key=lambda x: x.get("score_rerank", 0.0), reverse=True)
-    return top_sorted[0]["payload"]
+    # crag_retrieve already returns chunks in final order (RRF by default)
+    return top_chunks[0]["payload"]
 
 
 def _build_context(payload: Dict[str, Any]) -> str:

@@ -27,7 +27,7 @@ from sentence_transformers import SentenceTransformer  # noqa: E402
 
 from src.indexing.index_qdrant import index_chunks  # noqa: E402
 from src.retrieval.crag import evidence_good  # noqa: E402
-from src.retrieval.hybrid_retriever import bm25_search, build_bm25, dense_search, merge_hybrid  # noqa: E402
+from src.retrieval.hybrid_retriever import bm25_search, build_bm25, dense_search, merge_hybrid, rrf_fuse  # noqa: E402
 from src.retrieval.reranker import Reranker  # noqa: E402
 
 EMBED_MODEL = "intfloat/multilingual-e5-small"
@@ -41,20 +41,6 @@ THRESHOLDS = ROOT / "eval" / "thresholds.json"
 CURRENT_GATE = {"min_rerank": 0.10, "min_cov": 0.05}
 K = 10  # depth for MRR
 ABLATION_RERANKERS = ["BAAI/bge-reranker-v2-m3"]
-RRF_K = 60
-
-
-def rrf(*rankings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Reciprocal rank fusion over several ranked hit lists (by chunk_id)."""
-    score: Dict[str, float] = {}
-    by_id: Dict[str, Dict[str, Any]] = {}
-    for ranking in rankings:
-        for r, h in enumerate(ranking, 1):
-            score[h["chunk_id"]] = score.get(h["chunk_id"], 0.0) + 1 / (RRF_K + r)
-            by_id.setdefault(h["chunk_id"], h)
-    return [by_id[c] for c in sorted(score, key=score.get, reverse=True)]
-
-
 def _load_script(name: str):
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
@@ -132,7 +118,7 @@ def main() -> int:
     index_chunks(client, embedder, chunks)
     bm25 = build_bm25(payloads)
     rerank_models = [RERANK_MODEL] + (ABLATION_RERANKERS if args.ablation else [])
-    rerankers = {m: Reranker(m, device=None) for m in rerank_models}
+    rerankers = {m: Reranker(m, device=None, max_length=512) for m in rerank_models}
 
     rows = []
     for g in golden:
@@ -152,8 +138,9 @@ def main() -> int:
             reranked = rr.rerank(q, [dict(h) for h in hybrid], topk=len(hybrid))
             _, gate = evidence_good(q, reranked[:6])
             row[f"rank_rerank{tag}"] = first_hit_rank(reranked[:K], g["gold_sections"])
-            row[f"rank_rrf{tag}"] = first_hit_rank(rrf(hybrid, reranked)[:K], g["gold_sections"])
+            row[f"rank_rrf{tag}"] = first_hit_rank(rrf_fuse(hybrid, reranked)[:K], g["gold_sections"])
             row[f"top1_rerank{tag}"] = section_key(reranked[0]["payload"]) if reranked else ""
+            row[f"top1_rrf{tag}"] = section_key(rrf_fuse(hybrid, reranked)[0]["payload"]) if reranked else ""
             row[f"rerank_top{tag}"] = gate["rerank_top"]
             row[f"coverage{tag}"] = gate["coverage"]
         rows.append(row)
@@ -164,7 +151,7 @@ def main() -> int:
     for col in [c for c in rows[0] if c.startswith("rank_")]:
         base, _, tag = col[5:].partition("[")
         retrieval[names[base] + (f"[{tag}" if tag else "")] = summarize([r[col] for r in ans_rows])
-    by_style = {style: summarize([r["rank_rerank"] for r in ans_rows if r["style"] == style])
+    by_style = {style: summarize([r["rank_rrf"] for r in ans_rows if r["style"] == style])
                 for style in sorted({r["style"] for r in ans_rows})}
 
     grid_r = [round(x * 0.05, 2) for x in range(0, 21)]
@@ -172,19 +159,23 @@ def main() -> int:
     gates, sweep = {}, []
     for m in rerank_models:
         tag = "" if m == RERANK_MODEL else f"[{m.split('/')[-1]}]"
-        view = [{**r, "rank_rerank": r[f"rank_rerank{tag}"], "rerank_top": r[f"rerank_top{tag}"],
-                 "coverage": r[f"coverage{tag}"]} for r in rows]
-        s_m = [{"reranker": m, **gate_outcomes(view, a, b)} for a in grid_r for b in grid_c]
-        sweep += s_m
-        gates[m] = {"current": gate_outcomes(view, **CURRENT_GATE),
-                    "best": max(s_m, key=lambda x: (x["overall_accuracy"], x["answerable_correct"]))}
-    current, best = gates[RERANK_MODEL]["current"], gates[RERANK_MODEL]["best"]
+        for ordering in ("rrf", "rerank"):
+            # the gate always uses rerank scores; ordering decides which chunk reaches the LLM
+            view = [{**r, "rank_rerank": r[f"rank_{ordering}{tag}"], "rerank_top": r[f"rerank_top{tag}"],
+                     "coverage": r[f"coverage{tag}"]} for r in rows]
+            s_m = [{"reranker": m, "ordering": ordering, **gate_outcomes(view, a, b)} for a in grid_r for b in grid_c]
+            sweep += s_m
+            gates[f"{m}|{ordering}"] = {
+                "current": gate_outcomes(view, **CURRENT_GATE),
+                "best": max(s_m, key=lambda x: (x["overall_accuracy"], x["answerable_correct"])),
+            }
+    current, best = gates[f"{RERANK_MODEL}|rrf"]["current"], gates[f"{RERANK_MODEL}|rrf"]["best"]
 
     OUT.mkdir(parents=True, exist_ok=True)
     metrics = {
         "n_questions": len(rows), "n_answerable": len(ans_rows), "n_chunks": len(chunks),
         "embed_model": EMBED_MODEL, "rerank_model": RERANK_MODEL,
-        "retrieval": retrieval, "rerank_by_style": by_style,
+        "retrieval": retrieval, "production_by_style": by_style,
         "gate_current": current, "gate_best": best,
         "gate_by_reranker": gates,
         "runtime_sec": round(time.time() - t0, 1),
@@ -200,15 +191,15 @@ def main() -> int:
         w.writerows(sweep)
 
     print(json.dumps(metrics, indent=2, ensure_ascii=False))
-    misses = [r for r in ans_rows if r["rank_rerank"] != 1]
-    print(f"\nTop-1 misses after rerank ({len(misses)}):")
+    misses = [r for r in ans_rows if r["rank_rrf"] != 1]
+    print(f"\nTop-1 misses with production ordering, hybrid+rrf ({len(misses)}):")
     for r in misses:
-        print(f"  {r['id']} | gold={r['gold']} | got={r['top1_rerank']} | rank={r['rank_rerank']} | {r['question']}")
+        print(f"  {r['id']} | gold={r['gold']} | got={r['top1_rrf']} | rank={r['rank_rrf']} | {r['question']}")
 
     if args.check:
         th = json.loads(THRESHOLDS.read_text())
-        got = {"hybrid+rerank.hit@1": retrieval["hybrid+rerank"]["hit@1"],
-               "hybrid+rerank.mrr@10": retrieval["hybrid+rerank"]["mrr@10"]}
+        got = {"hybrid+rrf.hit@1": retrieval["hybrid+rrf"]["hit@1"],
+               "hybrid+rrf.mrr@10": retrieval["hybrid+rrf"]["mrr@10"]}
         failed = [f"{k}: {got[k]:.3f} < {v:.3f}" for k, v in th.items() if got[k] < v]
         if failed:
             print("\nREGRESSION:\n  " + "\n  ".join(failed))

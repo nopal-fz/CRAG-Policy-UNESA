@@ -118,7 +118,9 @@ def main() -> int:
         context = _build_context(_pick_top_payload(top)) if top else ""
         run = get_current_run_tree()
         return {"answer": answer, "context": context, "gate_passed": bool(top),
-                "run_id": str(run.id) if run else None}
+                "run_id": str(run.id) if run else None,
+                "trace_id": str(run.trace_id) if run else None,
+                "session_id": str(run.session_id) if run and getattr(run, "session_id", None) else None}
 
     rows: List[Dict[str, Any]] = []
     for i, g in enumerate(golden, 1):
@@ -145,13 +147,21 @@ def main() -> int:
                 fb["correct_abstain"] = abstained
             for key, score in fb.items():
                 try:
-                    ls_client.create_feedback(out["run_id"], key=key, score=float(score))
+                    ls_client.create_feedback(out["run_id"], key=key, score=float(score),
+                                              trace_id=out["trace_id"], session_id=out["session_id"])
                 except Exception as e:  # tracing must never break the eval
                     print(f"  langsmith feedback failed: {e}")
 
         rows.append(row)
-        print(f"[{i}/{len(golden)}] {g['id']} abstained={abstained} correctness={row['correctness']} "
-              f"faithful={row['faithful']}")
+        print(f"[{i}/{len(golden)}] {g['id']} gate={out['gate_passed']} abstained={abstained} "
+              f"correctness={row['correctness']} faithful={row['faithful']}")
+        if (g["answerable"] and (abstained or (row["correctness"] or 5) < 4 or row["faithful"] is False)) \
+                or (not g["answerable"] and not abstained):
+            # artifacts may be unreachable, so leave enough in the log to debug failures
+            print(f"    Q: {g['question']}")
+            print(f"    A: {out['answer'][:300]!r}")
+            if row["reason"]:
+                print(f"    judge: {row['reason']} | unsupported: {row['unsupported_claims'][:200]}")
         time.sleep(sleep_sec)
 
     ans = [r for r in rows if r["answerable"]]

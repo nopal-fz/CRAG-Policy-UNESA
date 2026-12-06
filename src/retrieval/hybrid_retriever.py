@@ -95,3 +95,17 @@ def merge_hybrid(
 
     results.sort(key=lambda x: x["score_hybrid"], reverse=True)
     return results[:topk]
+
+def rrf_fuse(*rankings: List[Dict[str, Any]], k: int = 60) -> List[Dict[str, Any]]:
+    """Reciprocal rank fusion over ranked hit lists, matched by chunk_id.
+
+    The first occurrence of each chunk is kept, so scores attached by earlier
+    rankings (e.g. score_rerank) stay on the returned dicts.
+    """
+    score: Dict[str, float] = {}
+    by_id: Dict[str, Dict[str, Any]] = {}
+    for ranking in rankings:
+        for r, h in enumerate(ranking, 1):
+            score[h["chunk_id"]] = score.get(h["chunk_id"], 0.0) + 1 / (k + r)
+            by_id.setdefault(h["chunk_id"], h)
+    return [by_id[c] for c in sorted(score, key=score.get, reverse=True)]

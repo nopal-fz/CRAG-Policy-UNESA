@@ -1,1 +1,4 @@
-{"hybrid+rerank.hit@1": 0.0, "hybrid+rerank.mrr@10": 0.0}
+{
+  "hybrid+rrf.hit@1": 0.90,
+  "hybrid+rrf.mrr@10": 0.93
+}
