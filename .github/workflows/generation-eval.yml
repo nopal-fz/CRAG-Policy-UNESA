@@ -15,7 +15,7 @@ on:
         default: "0.05"
       gen_model:
         description: "Groq generator model"
-        default: "llama-3.1-8b-instant"
+        default: "openai/gpt-oss-20b"
       judge_model:
         description: "Groq judge model"
         default: "openai/gpt-oss-120b"

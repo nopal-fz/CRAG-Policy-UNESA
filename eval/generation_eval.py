@@ -7,7 +7,7 @@ the context the generator actually saw.
 
 Env:
     GROQ_API_KEY       required
-    GEN_MODEL          generator model, default llama-3.1-8b-instant
+    GEN_MODEL          generator model, default openai/gpt-oss-20b
     JUDGE_MODEL        judge model, default openai/gpt-oss-120b
     LANGSMITH_API_KEY  optional; when set, runs are traced and scores logged as feedback
     SLEEP_SEC          pause between questions to respect free-tier rate limits (default 2)
@@ -48,7 +48,7 @@ from src.retrieval.crag import crag_retrieve  # noqa: E402
 from src.retrieval.hybrid_retriever import build_bm25  # noqa: E402
 from src.retrieval.reranker import Reranker  # noqa: E402
 
-GEN_MODEL = os.getenv("GEN_MODEL", "llama-3.1-8b-instant")
+GEN_MODEL = os.getenv("GEN_MODEL", "openai/gpt-oss-20b")
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "openai/gpt-oss-120b")
 ABSTAIN_MARKER = "tidak ditemukan"
 
