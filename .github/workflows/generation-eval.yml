@@ -45,6 +45,13 @@ jobs:
           key: hf-base-v1
           restore-keys: hf-
 
+      - name: List Groq models available to this key
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          curl -s https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GROQ_API_KEY" \
+            | python -c "import json,sys; print('\n'.join(sorted(m['id'] for m in json.load(sys.stdin)['data'])))"
+
       - name: Run generation eval
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
