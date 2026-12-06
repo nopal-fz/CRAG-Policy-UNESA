@@ -65,9 +65,9 @@ Combines:
 
 This improves recall for formal policy language.
 
-### 3. Reranking
+### 3. Reranking + Rank Fusion
 
-A cross-encoder reranker is used to ensure the retrieved chunk truly answers the question, not just shares topical similarity.
+A cross-encoder reranker scores how well each chunk answers the question. Its ranking is fused with the hybrid ranking using reciprocal rank fusion (RRF) before the top chunk is chosen, because the reranker alone was measurably worse on this document (see Evaluation).
 
 ### 4. CRAG Gate
 
@@ -81,6 +81,89 @@ Otherwise, the system explicitly responds with *"Tidak ditemukan"* to prevent ha
 ### 5. Section-Level Context Filtering
 
 Only the **top-ranked section** is passed to the LLM to avoid context contamination across unrelated policy sections.
+
+---
+
+## Evaluation
+
+[![retrieval-eval](https://github.com/nopal-fz/CRAG-Policy-UNESA/actions/workflows/eval.yml/badge.svg)](https://github.com/nopal-fz/CRAG-Policy-UNESA/actions/workflows/eval.yml)
+
+Every change to retrieval code runs an automated evaluation in GitHub Actions, and the build fails if top-1 retrieval quality drops below `eval/thresholds.json`.
+
+**Golden set** (`eval/golden_set.jsonl`): 73 questions written from the 2024 policy PDF.
+
+* 58 answerable questions, labeled with the section(s) that contain the answer (labels use BAB + section, not chunk IDs, so they survive re-chunking). 8 are phrased casually, the way students actually ask.
+* 15 unanswerable questions that sound plausible but are not covered by the document (UKT amounts, KIP Kuliah, thesis defense procedure, the S-1 Sains Data degree whose row in the degree table is empty, etc.).
+
+### Retrieval
+
+Only the top-ranked chunk is passed to the LLM, so **hit@1** is the metric that matters most. Results on the 58 answerable questions, CPU, no query transformation:
+
+| Configuration | hit@1 | hit@3 | MRR@10 |
+|---|---|---|---|
+| Dense (multilingual-e5-small) | 0.879 | 0.948 | 0.918 |
+| BM25 | 0.914 | 0.983 | 0.949 |
+| Hybrid (0.7 dense + 0.3 BM25) | 0.914 | 1.000 | 0.954 |
+| Hybrid + rerank (bge-reranker-base), previous default | 0.776 | 0.931 | 0.850 |
+| **Hybrid + RRF(hybrid, rerank), current default** | **0.948** | **1.000** | **0.974** |
+
+What the evaluation showed:
+
+* **The cross-encoder alone made retrieval worse.** It pulled questions such as "Berapa IPK minimal untuk lulus?" toward the long degree-table chunks. Fusing the hybrid and rerank rankings with reciprocal rank fusion keeps the reranker's gains and removes most of its mistakes, so `crag_retrieve` now orders evidence by RRF while the CRAG gate still uses cross-encoder scores.
+* **Casual questions are the weak spot.** All three remaining top-1 misses are casual phrasings (hit@1 0.625 casual vs 1.000 formal). The app's LLM query rewriting is designed for this case but is not part of the CPU evaluation yet.
+
+### CRAG gate
+
+Retrieval-level outcome per question with the app's current thresholds (`min_rerank=0.10`, `min_cov=0.05`): "correct" means the gate passes and the top-1 chunk is from the right section, or the gate blocks an unanswerable question.
+
+| Evidence ordering | Answerable: right chunk | Answerable: blocked | Unanswerable: blocked | Overall |
+|---|---|---|---|---|
+| Rerank (previous) | 60.3% | 24.1% | 53.3% | 58.9% |
+| RRF (current) | 75.9% | 24.1% | 53.3% | 71.2% |
+
+The keyword-coverage gate is coarse. The threshold pair with the best overall score in the sweep (`min_rerank=0.0`, `min_cov=0.45`, overall 79.5%) gets there by answering more, and still lets 73% of unanswerable questions through; the full sweep is written to `eval/results/gate_sweep.csv`. In practice the answer prompt does most of the abstaining (below).
+
+### Answers (LLM-as-judge)
+
+`eval/generation_eval.py` runs the real pipeline end to end with the same extraction prompt and post-processing, swapping Ollama for Groq so it can run in CI: generator `openai/gpt-oss-20b`, judge `openai/gpt-oss-120b`. The judge scores correctness (1–5, against the reference answer) and faithfulness (every claim supported by the context the generator saw). Runs are traced to LangSmith with the scores attached as feedback.
+
+Results on the first 54 answerable questions (a Groq free-tier daily token limit cut the RRF runs short at that point; all three configurations are compared on the same 54):
+
+| Configuration | Answered | Correct (score ≥ 4) | Faithful (of answered) |
+|---|---|---|---|
+| Rerank ordering + gate 0.10/0.05 (previous) | 57.4% | 55.6% | 83.9% |
+| RRF ordering + gate 0.10/0.05 (current) | 72.2% | 70.4% | 89.7% |
+| RRF ordering, no gate | 90.7% | 87.0% | 83.7% |
+
+With the previous setup, all 15 unanswerable questions were answered with "Tidak ditemukan". The unanswerable runs for the RRF configurations are still pending, and the gate thresholds will only be changed once those results show whether dropping the gate costs abstentions.
+
+Typical unfaithful answers add true but unstated details, for example translating a degree into English when the context only gives the Indonesian name.
+
+### Bugs found by the evaluation
+
+* `scripts/chunk.py` did not reset `page_start` at a new heading, so cited page ranges were wrong (for example "F. Status Aktif" was cited as pages 2–5 instead of 5). Fixed.
+* The reranker was hard-coded to `device="cuda"`. It now uses CUDA when available and falls back to CPU.
+* The predikat yudisium table exists in the PDF but is not extracted as text, so questions about cumlaude IPK ranges cannot be answered. It is kept in the golden set as an unanswerable case.
+
+### Running it
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r eval/requirements-eval.txt
+python -m eval.retrieval_eval --check          # retrieval + gate, CPU only
+
+pip install -r eval/requirements-generation.txt
+export GROQ_API_KEY=...                        # optional: LANGSMITH_API_KEY
+python -m eval.generation_eval                 # end-to-end answers
+```
+
+In CI, `retrieval-eval` runs on every push or PR that touches retrieval code, and `generation-eval` is started manually from the Actions tab.
+
+### Limitations
+
+* One document and 73 questions written by one person; the numbers are indicative, not a benchmark.
+* The judge is itself an LLM and can be wrong; failing cases are printed in the CI log so they can be checked by hand.
+* Query transformation is excluded from all runs above.
 
 ---
 
@@ -125,6 +208,10 @@ crag-unesa-policy-qa/
 │   ├── utils/
 │   └── prompts/
 │   └── indexing/
+├── eval/
+│   ├── golden_set.jsonl
+│   ├── retrieval_eval.py
+│   └── generation_eval.py
 ├── app/
 │   └── streamlit_app.py
 ├── README.md

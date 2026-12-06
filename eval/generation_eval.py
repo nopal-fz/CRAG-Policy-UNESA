@@ -35,6 +35,7 @@ if os.getenv("LANGSMITH_API_KEY"):
     os.environ.setdefault("LANGSMITH_PROJECT", "crag-unesa-eval")
 
 from langchain_core.prompts import ChatPromptTemplate  # noqa: E402
+from groq import RateLimitError  # noqa: E402
 from langchain_groq import ChatGroq  # noqa: E402
 from langsmith import Client, traceable  # noqa: E402
 from langsmith.run_helpers import get_current_run_tree  # noqa: E402
@@ -82,6 +83,7 @@ def parse_json(text: str) -> Dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions (0 = all)")
+    ap.add_argument("--start", type=int, default=0, help="skip the first N questions (resume after a rate limit)")
     ap.add_argument("--min-rerank", type=float, default=CURRENT_GATE["min_rerank"])
     ap.add_argument("--min-cov", type=float, default=CURRENT_GATE["min_cov"])
     args = ap.parse_args()
@@ -91,6 +93,7 @@ def main() -> int:
         return 2
 
     golden = [json.loads(line) for line in open(GOLDEN, encoding="utf-8")]
+    golden = golden[args.start:]
     if args.limit:
         golden = golden[: args.limit]
 
@@ -122,8 +125,7 @@ def main() -> int:
                 "trace_id": str(run.trace_id) if run else None,
                 "session_id": str(run.session_id) if run and getattr(run, "session_id", None) else None}
 
-    rows: List[Dict[str, Any]] = []
-    for i, g in enumerate(golden, 1):
+    def run_one(i: int, g: Dict[str, Any]) -> Dict[str, Any]:
         out = answer_question(g["question"])
         abstained = ABSTAIN_MARKER in out["answer"].lower()
         row = {"id": g["id"], "answerable": g["answerable"], "style": g["style"], "question": g["question"],
@@ -152,9 +154,8 @@ def main() -> int:
                 except Exception as e:  # tracing must never break the eval
                     print(f"  langsmith feedback failed: {e}")
 
-        rows.append(row)
-        print(f"[{i}/{len(golden)}] {g['id']} gate={out['gate_passed']} abstained={abstained} "
-              f"correctness={row['correctness']} faithful={row['faithful']}")
+        print(f"[{args.start + i}/{args.start + len(golden)}] {g['id']} gate={out['gate_passed']} "
+              f"abstained={abstained} correctness={row['correctness']} faithful={row['faithful']}")
         if (g["answerable"] and (abstained or (row["correctness"] or 5) < 4 or row["faithful"] is False)) \
                 or (not g["answerable"] and not abstained):
             # artifacts may be unreachable, so leave enough in the log to debug failures
@@ -162,14 +163,34 @@ def main() -> int:
             print(f"    A: {out['answer'][:300]!r}")
             if row["reason"]:
                 print(f"    judge: {row['reason']} | unsupported: {row['unsupported_claims'][:200]}")
+        return row
+
+    rows: List[Dict[str, Any]] = []
+    stopped_early = False
+    for i, g in enumerate(golden, 1):
+        try:
+            rows.append(run_one(i, g))
+        except RateLimitError as e:
+            # keep what we have; rerun later with --start to finish
+            print(f"Rate limit hit at {g['id']}: {e}")
+            print(f"Resume with: --start {args.start + i - 1}")
+            stopped_early = True
+            break
         time.sleep(sleep_sec)
 
+    if rows:
+        write_results(rows, args, stopped_early)
+    return 3 if stopped_early else 0
+
+
+def write_results(rows: List[Dict[str, Any]], args: argparse.Namespace, stopped_early: bool) -> None:
     ans = [r for r in rows if r["answerable"]]
     una = [r for r in rows if not r["answerable"]]
     answered = [r for r in ans if not r["abstained"]]
     metrics = {
         "gen_model": GEN_MODEL, "judge_model": JUDGE_MODEL,
         "gate": {"min_rerank": args.min_rerank, "min_cov": args.min_cov},
+        "start": args.start, "stopped_early": stopped_early,
         "n_answerable": len(ans), "n_unanswerable": len(una),
         "answerable_answer_rate": len(answered) / len(ans) if ans else None,
         "answerable_correct_rate": sum((r["correctness"] or 0) >= 4 for r in ans) / len(ans) if ans else None,
@@ -177,7 +198,6 @@ def main() -> int:
         "faithfulness_when_answered": (sum(r["faithful"] for r in answered) / len(answered)) if answered else None,
         "unanswerable_abstain_rate": sum(r["abstained"] for r in una) / len(una) if una else None,
     }
-
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "generation_metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False))
     with open(OUT / "generation_per_question.csv", "w", newline="", encoding="utf-8") as f:
@@ -185,7 +205,6 @@ def main() -> int:
         w.writeheader()
         w.writerows(rows)
     print(json.dumps(metrics, indent=2, ensure_ascii=False))
-    return 0
 
 
 if __name__ == "__main__":

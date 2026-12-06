@@ -7,6 +7,9 @@ on:
       limit:
         description: "Only the first N questions (0 = all)"
         default: "0"
+      start:
+        description: "Skip the first N questions (resume after a Groq rate limit)"
+        default: "0"
       min_rerank:
         description: "CRAG gate min rerank score"
         default: "0.10"
@@ -61,6 +64,7 @@ jobs:
         run: >
           python -m eval.generation_eval
           --limit ${{ inputs.limit }}
+          --start ${{ inputs.start }}
           --min-rerank ${{ inputs.min_rerank }}
           --min-cov ${{ inputs.min_cov }}
 
