@@ -11,17 +11,8 @@ COLLECTION = "unesa_pedoman"
 def load_chunks(path: str) -> List[Dict[str, Any]]:
     return [json.loads(l) for l in open(path, "r", encoding="utf-8")]
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--chunks", required=True, help="data/chunks.jsonl")
-    ap.add_argument("--qdrant_url", default="http://localhost:6333")
-    ap.add_argument("--embed_model", default="intfloat/multilingual-e5-small")
-    args = ap.parse_args()
-
-    client = QdrantClient(url=args.qdrant_url)
-    embedder = SentenceTransformer(args.embed_model)
-
-    chunks = load_chunks(args.chunks)
+def index_chunks(client: QdrantClient, embedder: SentenceTransformer, chunks: List[Dict[str, Any]]) -> int:
+    """(Re)create the collection and upsert every chunk. Returns the number of points."""
     dim = embedder.get_sentence_embedding_dimension()
 
     # recreate collection (dev-friendly)
@@ -49,7 +40,22 @@ def main():
         points.append(qm.PointStruct(id=i, vector=vec, payload=payload))
 
     client.upsert(collection_name=COLLECTION, points=points)
-    print(f"Indexed {len(points)} chunks into Qdrant collection='{COLLECTION}'")
+    return len(points)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--chunks", required=True, help="data/chunks.jsonl")
+    ap.add_argument("--qdrant_url", default="http://localhost:6333")
+    ap.add_argument("--embed_model", default="intfloat/multilingual-e5-small")
+    args = ap.parse_args()
+
+    client = QdrantClient(url=args.qdrant_url)
+    embedder = SentenceTransformer(args.embed_model)
+
+    chunks = load_chunks(args.chunks)
+
+    n = index_chunks(client, embedder, chunks)
+    print(f"Indexed {n} chunks into Qdrant collection='{COLLECTION}'")
 
 if __name__ == "__main__":
     main()

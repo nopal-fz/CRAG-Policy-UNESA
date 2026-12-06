@@ -2,7 +2,8 @@ from typing import List, Dict, Any, Optional
 from sentence_transformers import CrossEncoder
 
 class Reranker:
-    def __init__(self, model_name: str = "BAAI/bge-reranker-base", device: Optional[str] = "cuda"):
+    def __init__(self, model_name: str = "BAAI/bge-reranker-base", device: Optional[str] = None):
+        # None lets sentence-transformers pick CUDA when available, otherwise CPU
         self.model = CrossEncoder(model_name, device=device)
 
     def rerank(self, query: str, candidates: List[Dict[str, Any]], topk: int = 6) -> List[Dict[str, Any]]:

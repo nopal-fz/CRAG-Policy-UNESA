@@ -136,8 +136,8 @@ def chunk_pages(
                 elif htype == "roman":
                     curr["subsection"] = hval
 
-                # set page range for new chunk
-                curr["page_start"] = page_no if curr["page_start"] is None else curr["page_start"]
+                # a heading starts a new chunk, so its page range starts here
+                curr["page_start"] = page_no
                 curr["page_end"] = page_no
                 # include heading line as part of chunk context
                 curr["lines"].append(ln)

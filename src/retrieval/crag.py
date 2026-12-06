@@ -1,10 +1,12 @@
 from __future__ import annotations
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Optional, Tuple, TYPE_CHECKING
 
 from src.retrieval.hybrid_retriever import dense_search, bm25_search, merge_hybrid
 from src.utils.text_utils import content_keywords
 from src.retrieval.reranker import Reranker
-from src.retrieval.query_transform import QueryTransformer
+
+if TYPE_CHECKING:  # avoid importing the Ollama client when query transform is off
+    from src.retrieval.query_transform import QueryTransformer
 
 def keyword_coverage(query: str, text: str) -> float:
     kws = content_keywords(query)
@@ -37,7 +39,7 @@ def crag_retrieve(
     chunks_payload,
     bm25,
     reranker: Reranker,
-    qt: QueryTransformer,
+    qt: Optional["QueryTransformer"],
     k_dense: int = 20,
     k_lex: int = 20,
     k_pool: int = 30,
@@ -45,7 +47,7 @@ def crag_retrieve(
     min_rerank: float = 0.1,
     min_cov: float = 0.25,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    variants = qt.transform(question, max_variants=6)
+    variants = qt.transform(question, max_variants=6) if qt is not None else [question]
     debug: Dict[str, Any] = {"variants": variants, "attempts": []}
 
     # Try a few variants (normal)

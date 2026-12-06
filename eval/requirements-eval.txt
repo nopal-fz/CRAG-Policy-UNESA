@@ -1,0 +1,6 @@
+pdfplumber
+qdrant-client
+sentence-transformers
+rank-bm25
+tqdm
+numpy
