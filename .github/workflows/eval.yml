@@ -10,11 +10,16 @@ on:
       - ".github/workflows/eval.yml"
   pull_request:
   workflow_dispatch:
+    inputs:
+      ablation:
+        description: "Also evaluate bge-reranker-v2-m3 and RRF fusion (slow)"
+        type: boolean
+        default: false
 
 jobs:
   retrieval-eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -33,10 +38,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-e5-small-bge-reranker-base-v1
+          key: hf-${{ inputs.ablation && 'ablation' || 'base' }}-v1
+          restore-keys: hf-
 
       - name: Run retrieval + gate eval
-        run: python -m eval.retrieval_eval --check
+        run: python -m eval.retrieval_eval --check ${{ inputs.ablation && '--ablation' || '' }}
 
       - name: Upload results
         if: always()

@@ -40,6 +40,19 @@ THRESHOLDS = ROOT / "eval" / "thresholds.json"
 # Gate thresholds used by app/streamlit_app.py today
 CURRENT_GATE = {"min_rerank": 0.10, "min_cov": 0.05}
 K = 10  # depth for MRR
+ABLATION_RERANKERS = ["BAAI/bge-reranker-v2-m3"]
+RRF_K = 60
+
+
+def rrf(*rankings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Reciprocal rank fusion over several ranked hit lists (by chunk_id)."""
+    score: Dict[str, float] = {}
+    by_id: Dict[str, Dict[str, Any]] = {}
+    for ranking in rankings:
+        for r, h in enumerate(ranking, 1):
+            score[h["chunk_id"]] = score.get(h["chunk_id"], 0.0) + 1 / (RRF_K + r)
+            by_id.setdefault(h["chunk_id"], h)
+    return [by_id[c] for c in sorted(score, key=score.get, reverse=True)]
 
 
 def _load_script(name: str):
@@ -104,6 +117,8 @@ def gate_outcomes(rows: List[Dict[str, Any]], min_rerank: float, min_cov: float)
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="exit 1 if metrics fall below thresholds.json")
+    ap.add_argument("--ablation", action="store_true",
+                    help=f"also evaluate {', '.join(ABLATION_RERANKERS)} and RRF fusion (slow on CPU)")
     args = ap.parse_args()
 
     t0 = time.time()
@@ -116,7 +131,8 @@ def main() -> int:
     client = QdrantClient(":memory:")
     index_chunks(client, embedder, chunks)
     bm25 = build_bm25(payloads)
-    reranker = Reranker(RERANK_MODEL, device=None)
+    rerank_models = [RERANK_MODEL] + (ABLATION_RERANKERS if args.ablation else [])
+    rerankers = {m: Reranker(m, device=None) for m in rerank_models}
 
     rows = []
     for g in golden:
@@ -124,35 +140,45 @@ def main() -> int:
         dense = dense_search(client, embedder, q, topk=20)
         lex = bm25_search(bm25, payloads, q, topk=20)
         hybrid = merge_hybrid([dict(h) for h in dense], [dict(h) for h in lex], topk=30)
-        reranked = reranker.rerank(q, [dict(h) for h in hybrid], topk=K)
-        _, gate = evidence_good(q, reranked[:6])
-        rows.append({
-            "id": g["id"],
-            "answerable": g["answerable"],
-            "style": g["style"],
-            "question": q,
+        row = {
+            "id": g["id"], "answerable": g["answerable"], "style": g["style"], "question": q,
             "gold": "; ".join(g["gold_sections"]),
             "rank_dense": first_hit_rank(dense, g["gold_sections"]),
             "rank_bm25": first_hit_rank(lex, g["gold_sections"]),
             "rank_hybrid": first_hit_rank(hybrid, g["gold_sections"]),
-            "rank_rerank": first_hit_rank(reranked, g["gold_sections"]),
-            "top1_rerank": section_key(reranked[0]["payload"]) if reranked else "",
-            "rerank_top": gate["rerank_top"],
-            "coverage": gate["coverage"],
-        })
+        }
+        for m, rr in rerankers.items():
+            tag = "" if m == RERANK_MODEL else f"[{m.split('/')[-1]}]"
+            reranked = rr.rerank(q, [dict(h) for h in hybrid], topk=len(hybrid))
+            _, gate = evidence_good(q, reranked[:6])
+            row[f"rank_rerank{tag}"] = first_hit_rank(reranked[:K], g["gold_sections"])
+            row[f"rank_rrf{tag}"] = first_hit_rank(rrf(hybrid, reranked)[:K], g["gold_sections"])
+            row[f"top1_rerank{tag}"] = section_key(reranked[0]["payload"]) if reranked else ""
+            row[f"rerank_top{tag}"] = gate["rerank_top"]
+            row[f"coverage{tag}"] = gate["coverage"]
+        rows.append(row)
 
     ans_rows = [r for r in rows if r["answerable"]]
-    retrieval = {name: summarize([r[f"rank_{key}"] for r in ans_rows])
-                 for name, key in [("dense", "dense"), ("bm25", "bm25"), ("hybrid", "hybrid"),
-                                   ("hybrid+rerank", "rerank")]}
+    names = {"dense": "dense", "bm25": "bm25", "hybrid": "hybrid", "rerank": "hybrid+rerank", "rrf": "hybrid+rrf"}
+    retrieval = {}
+    for col in [c for c in rows[0] if c.startswith("rank_")]:
+        base, _, tag = col[5:].partition("[")
+        retrieval[names[base] + (f"[{tag}" if tag else "")] = summarize([r[col] for r in ans_rows])
     by_style = {style: summarize([r["rank_rerank"] for r in ans_rows if r["style"] == style])
                 for style in sorted({r["style"] for r in ans_rows})}
 
     grid_r = [round(x * 0.05, 2) for x in range(0, 21)]
     grid_c = [round(x * 0.05, 2) for x in range(0, 13)]
-    sweep = [gate_outcomes(rows, r, c) for r in grid_r for c in grid_c]
-    current = gate_outcomes(rows, **CURRENT_GATE)
-    best = max(sweep, key=lambda s: (s["overall_accuracy"], s["answerable_correct"]))
+    gates, sweep = {}, []
+    for m in rerank_models:
+        tag = "" if m == RERANK_MODEL else f"[{m.split('/')[-1]}]"
+        view = [{**r, "rank_rerank": r[f"rank_rerank{tag}"], "rerank_top": r[f"rerank_top{tag}"],
+                 "coverage": r[f"coverage{tag}"]} for r in rows]
+        s_m = [{"reranker": m, **gate_outcomes(view, a, b)} for a in grid_r for b in grid_c]
+        sweep += s_m
+        gates[m] = {"current": gate_outcomes(view, **CURRENT_GATE),
+                    "best": max(s_m, key=lambda x: (x["overall_accuracy"], x["answerable_correct"]))}
+    current, best = gates[RERANK_MODEL]["current"], gates[RERANK_MODEL]["best"]
 
     OUT.mkdir(parents=True, exist_ok=True)
     metrics = {
@@ -160,6 +186,7 @@ def main() -> int:
         "embed_model": EMBED_MODEL, "rerank_model": RERANK_MODEL,
         "retrieval": retrieval, "rerank_by_style": by_style,
         "gate_current": current, "gate_best": best,
+        "gate_by_reranker": gates,
         "runtime_sec": round(time.time() - t0, 1),
     }
     (OUT / "retrieval_metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False))

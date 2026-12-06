@@ -107,8 +107,10 @@ class OllamaAnswerer:
         model: str = "qwen2.5:7b-instruct",
         base_url: Optional[str] = None,
         temperature: float = 0.0,
+        llm=None,
     ):
-        self.llm = ChatOllama(model=model, base_url=base_url, temperature=temperature)
+        # llm lets callers plug in any LangChain chat model (e.g. ChatGroq for eval)
+        self.llm = llm if llm is not None else ChatOllama(model=model, base_url=base_url, temperature=temperature)
         self.chain = EXTRACT_PROMPT | self.llm
 
     def answer(self, question: str, top_chunks: List[Dict[str, Any]]) -> str:

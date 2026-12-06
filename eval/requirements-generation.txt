@@ -1,0 +1,5 @@
+-r requirements-eval.txt
+langchain-core
+langchain-groq
+langchain-ollama
+langsmith
