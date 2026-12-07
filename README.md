@@ -204,6 +204,18 @@ LLM_PROVIDER=groq GROQ_API_KEY=... streamlit run app/streamlit_app.py
 
 With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM_PROVIDER=groq -e GROQ_API_KEY=... crag-unesa`.
 
+### Deployment
+
+The public demo runs on Streamlit Community Cloud straight from this repository (`app/streamlit_app.py`, dependencies from `requirements.txt` with CPU-only torch). It uses Groq, configured through the app's secrets:
+
+```toml
+LLM_PROVIDER = "groq"
+GROQ_API_KEY = "..."
+MAX_QUESTIONS_PER_SESSION = "15"
+```
+
+`.github/workflows/container-check.yml` builds the Docker image on every push that touches the app and loads the app inside it with `deploy/smoke_test.py`, which also reports memory use (about 1.5 GB with both models loaded).
+
 ---
 
 ## Example Behavior
