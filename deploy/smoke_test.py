@@ -16,6 +16,8 @@ if at.exception:
     for e in at.exception:
         print(e.value, file=sys.stderr)
     sys.exit(1)
+print("page loaded without errors")
+
 sys.path.insert(0, str(app.parents[1]))
 from qdrant_client import QdrantClient  # noqa: E402
 from sentence_transformers import SentenceTransformer  # noqa: E402

@@ -220,7 +220,7 @@ GROQ_API_KEY = "..."
 MAX_QUESTIONS_PER_SESSION = "15"
 ```
 
-`.github/workflows/container-check.yml` builds the Docker image on every push that touches the app and loads the app inside it with `deploy/smoke_test.py`, which also reports memory use (about 1.5 GB with both models loaded).
+`.github/workflows/container-check.yml` builds the Docker image on every push that touches the app and loads the page plus the retrieval stack inside it with `deploy/smoke_test.py`, which also reports memory use (about 1.5 GB with both models loaded). The app itself shows the page immediately and loads the models on the first question.
 
 ---
 
