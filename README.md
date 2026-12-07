@@ -201,11 +201,8 @@ LLM_PROVIDER=groq GROQ_API_KEY=... streamlit run app/streamlit_app.py
 | `OLLAMA_BASE_URL` | Ollama default | e.g. `http://host.docker.internal:11434` from Docker |
 | `QDRANT_URL` | unset (in-memory) | Use an external Qdrant indexed with `src/indexing/index_qdrant.py` |
 | `MAX_QUESTIONS_PER_SESSION` | `0` (unlimited) | Protects a shared API quota on public demos |
-| `CRAG_QUANTIZE` | `0` | `1` = int8-quantize both models (less memory on CPU) |
 
 With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM_PROVIDER=groq -e GROQ_API_KEY=... crag-unesa`.
-
-Set `CRAG_QUANTIZE=1` to load both models with int8 dynamic quantization, which lowers memory for small CPU hosts.
 
 ---
 

@@ -13,7 +13,6 @@ import re
 from pathlib import Path
 
 from src.indexing.index_qdrant import index_chunks
-from src.quantize import maybe_quantize_embedder
 from src.llm import default_model, get_chat_model, llm_provider
 from src.retrieval.hybrid_retriever import build_bm25
 from src.retrieval.reranker import Reranker
@@ -277,7 +276,7 @@ def load_chunks():
 
 @st.cache_resource
 def load_retrieval():
-    embedder = maybe_quantize_embedder(SentenceTransformer("intfloat/multilingual-e5-small"))
+    embedder = SentenceTransformer("intfloat/multilingual-e5-small")
     reranker = Reranker("BAAI/bge-reranker-base", device=None)
     chunks = load_chunks()
 
