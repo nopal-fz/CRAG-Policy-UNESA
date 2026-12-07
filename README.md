@@ -1,5 +1,9 @@
 # CRAG UNESA Academic Policy QA
 
+**Live demo:** https://crag-policy-unesa.streamlit.app/ (Groq backend, 15 questions per session)
+
+[![retrieval-eval](https://github.com/nopal-fz/CRAG-Policy-UNESA/actions/workflows/eval.yml/badge.svg)](https://github.com/nopal-fz/CRAG-Policy-UNESA/actions/workflows/eval.yml)
+
 ## Overview
 
 This project implements a **Corrective Retrieval-Augmented Generation (CRAG)** system for question answering over **UNESA Academic Policy (Pedoman Akademik) PDF documents**. The system is designed to provide **evidence-grounded answers**, reduce hallucinations, and explicitly abstain when sufficient evidence is not found.
@@ -206,7 +210,7 @@ With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM
 
 ### Deployment
 
-The public demo runs on Streamlit Community Cloud straight from this repository (`app/streamlit_app.py`, dependencies from `requirements.txt` with CPU-only torch). It uses Groq, configured through the app's secrets:
+The [public demo](https://crag-policy-unesa.streamlit.app/) runs on Streamlit Community Cloud straight from this repository (`app/streamlit_app.py`, dependencies from `requirements.txt` with CPU-only torch). It uses Groq, configured through the app's secrets:
 
 ```toml
 LLM_PROVIDER = "groq"
