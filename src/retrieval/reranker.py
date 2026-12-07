@@ -7,6 +7,10 @@ class Reranker:
         # None lets sentence-transformers pick CUDA when available, otherwise CPU
         self.model = CrossEncoder(model_name, device=device, max_length=max_length)
 
+        from src.quantize import quantize_enabled, quantize_linear
+        if quantize_enabled() and str(self.model.device) == "cpu":
+            self.model.model = quantize_linear(self.model.model)
+
     def rerank(self, query: str, candidates: List[Dict[str, Any]], topk: int = 6) -> List[Dict[str, Any]]:
         if not candidates:
             return []

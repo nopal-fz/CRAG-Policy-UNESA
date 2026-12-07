@@ -26,6 +26,7 @@ from qdrant_client import QdrantClient  # noqa: E402
 from sentence_transformers import SentenceTransformer  # noqa: E402
 
 from src.indexing.index_qdrant import index_chunks  # noqa: E402
+from src.quantize import maybe_quantize_embedder  # noqa: E402
 from src.retrieval.crag import evidence_good  # noqa: E402
 from src.retrieval.hybrid_retriever import bm25_search, build_bm25, dense_search, merge_hybrid, rrf_fuse  # noqa: E402
 from src.retrieval.reranker import Reranker  # noqa: E402
@@ -113,7 +114,7 @@ def main() -> int:
     payloads = [{k: c.get(k) for k in ("chunk_id", "bab", "section", "subsection", "page_start", "page_end", "text")}
                 for c in chunks]
 
-    embedder = SentenceTransformer(EMBED_MODEL)
+    embedder = maybe_quantize_embedder(SentenceTransformer(EMBED_MODEL))
     client = QdrantClient(":memory:")
     index_chunks(client, embedder, chunks)
     bm25 = build_bm25(payloads)

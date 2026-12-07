@@ -15,6 +15,10 @@ on:
         description: "Also evaluate bge-reranker-v2-m3 and RRF fusion (slow)"
         type: boolean
         default: false
+      quantize:
+        description: "Run with int8-quantized models (CRAG_QUANTIZE=1)"
+        type: boolean
+        default: false
 
 jobs:
   retrieval-eval:
@@ -42,6 +46,8 @@ jobs:
           restore-keys: hf-
 
       - name: Run retrieval + gate eval
+        env:
+          CRAG_QUANTIZE: ${{ inputs.quantize && '1' || '0' }}
         run: python -m eval.retrieval_eval --check ${{ inputs.ablation && '--ablation' || '' }}
 
       - name: Upload results

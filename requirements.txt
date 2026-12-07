@@ -1,17 +1,4 @@
-pdfplumber
-pypdf
-rapidfuzz
-pandas
-tqdm
-streamlit
-qdrant-client
-sentence-transformers
-transformers
+# CPU-only PyTorch keeps installs small (also what Streamlit Community Cloud installs)
+--extra-index-url https://download.pytorch.org/whl/cpu
 torch
-numpy
-tqdm
-rank-bm25
-langchain
-langchain-core
-langchain-text-splitters
-langchain-ollama
+-r deploy/requirements-app.txt

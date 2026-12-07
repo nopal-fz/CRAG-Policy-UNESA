@@ -201,12 +201,11 @@ LLM_PROVIDER=groq GROQ_API_KEY=... streamlit run app/streamlit_app.py
 | `OLLAMA_BASE_URL` | Ollama default | e.g. `http://host.docker.internal:11434` from Docker |
 | `QDRANT_URL` | unset (in-memory) | Use an external Qdrant indexed with `src/indexing/index_qdrant.py` |
 | `MAX_QUESTIONS_PER_SESSION` | `0` (unlimited) | Protects a shared API quota on public demos |
+| `CRAG_QUANTIZE` | `0` | `1` = int8-quantize both models (less memory on CPU) |
 
 With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM_PROVIDER=groq -e GROQ_API_KEY=... crag-unesa`.
 
-### Deployment
-
-`.github/workflows/deploy-space.yml` deploys every push to `main` that touches the app to a Hugging Face Space. It first builds the Space image and loads the app inside it (`deploy/smoke_test.py`), then uploads a two-file Space (`deploy/space/`) whose Dockerfile clones this repository at the pushed commit. The Space runs on Groq with a 15-question limit per session.
+Set `CRAG_QUANTIZE=1` to load both models with int8 dynamic quantization, which lowers memory for small CPU hosts.
 
 ---
 
@@ -242,7 +241,6 @@ crag-unesa-policy-qa/
 │   └── prompts/
 │   └── indexing/
 ├── deploy/
-│   ├── space/               # Hugging Face Space Dockerfile + README
 │   ├── prepare.py           # build-time chunking + model download
 │   └── smoke_test.py
 ├── eval/

@@ -45,6 +45,7 @@ from sentence_transformers import SentenceTransformer  # noqa: E402
 from eval.retrieval_eval import CURRENT_GATE, EMBED_MODEL, GOLDEN, OUT, RERANK_MODEL, build_chunks  # noqa: E402
 from src.generation.ollama_generate import OllamaAnswerer, _build_context, _pick_top_payload  # noqa: E402
 from src.indexing.index_qdrant import index_chunks  # noqa: E402
+from src.quantize import maybe_quantize_embedder  # noqa: E402
 from src.retrieval.crag import crag_retrieve  # noqa: E402
 from src.retrieval.hybrid_retriever import build_bm25  # noqa: E402
 from src.retrieval.reranker import Reranker  # noqa: E402
@@ -100,7 +101,7 @@ def main() -> int:
     chunks = build_chunks()
     payloads = [{k: c.get(k) for k in ("chunk_id", "bab", "section", "subsection", "page_start", "page_end", "text")}
                 for c in chunks]
-    embedder = SentenceTransformer(EMBED_MODEL)
+    embedder = maybe_quantize_embedder(SentenceTransformer(EMBED_MODEL))
     client = QdrantClient(":memory:")
     index_chunks(client, embedder, chunks)
     bm25 = build_bm25(payloads)

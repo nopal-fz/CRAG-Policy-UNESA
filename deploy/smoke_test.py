@@ -15,7 +15,10 @@ if at.exception:
     for e in at.exception:
         print(e.value, file=sys.stderr)
     sys.exit(1)
+import gc
 import resource
 
+gc.collect()
 peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-print(f"app loaded without errors; peak RSS {peak_mb:.0f} MB")
+current_mb = next(int(l.split()[1]) for l in open("/proc/self/status") if l.startswith("VmRSS")) / 1024
+print(f"app loaded without errors; RSS now {current_mb:.0f} MB, peak {peak_mb:.0f} MB")
