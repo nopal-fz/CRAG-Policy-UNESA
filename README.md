@@ -114,7 +114,7 @@ What the evaluation showed:
 
 ### CRAG gate
 
-Retrieval-level outcome per question with the app's current thresholds (`min_rerank=0.10`, `min_cov=0.05`): "correct" means the gate passes and the top-1 chunk is from the right section, or the gate blocks an unanswerable question.
+Retrieval-level outcome per question with the app's previous thresholds (`min_rerank=0.10`, `min_cov=0.05`): "correct" means the gate passes and the top-1 chunk is from the right section, or the gate blocks an unanswerable question.
 
 | Evidence ordering | Answerable: right chunk | Answerable: blocked | Unanswerable: blocked | Overall |
 |---|---|---|---|---|
@@ -127,15 +127,15 @@ The keyword-coverage gate is coarse. The threshold pair with the best overall sc
 
 `eval/generation_eval.py` runs the real pipeline end to end with the same extraction prompt and post-processing, swapping Ollama for Groq so it can run in CI: generator `openai/gpt-oss-20b`, judge `openai/gpt-oss-120b`. The judge scores correctness (1–5, against the reference answer) and faithfulness (every claim supported by the context the generator saw). Runs are traced to LangSmith with the scores attached as feedback.
 
-Results on the first 54 answerable questions (a Groq free-tier daily token limit cut the RRF runs short at that point; all three configurations are compared on the same 54):
+Results on all 73 questions. Free-tier token limits split some runs in two; each question is counted once, from the first run that reached it.
 
-| Configuration | Answered | Correct (score ≥ 4) | Faithful (of answered) |
-|---|---|---|---|
-| Rerank ordering + gate 0.10/0.05 (previous) | 57.4% | 55.6% | 83.9% |
-| RRF ordering + gate 0.10/0.05 (current) | 72.2% | 70.4% | 89.7% |
-| RRF ordering, no gate | 90.7% | 87.0% | 83.7% |
+| Configuration | Answerable: answered | Answerable: correct (≥ 4) | Faithful (of answered) | Unanswerable: abstained | Overall |
+|---|---|---|---|---|---|
+| Rerank ordering + gate 0.10/0.05 (previous) | 58.6% | 55.2% | 85.3% | 15/15 | 64.4% |
+| RRF ordering + gate 0.10/0.05 | 72.4% | 69.0% | 90.5% | 14/15 | 74.0% |
+| **RRF ordering, no gate (current app default)** | 91.4% | **86.2%** | 84.9% | 13/15 | **86.3%** |
 
-With the previous setup, all 15 unanswerable questions were answered with "Tidak ditemukan". The unanswerable runs for the RRF configurations are still pending, and the gate thresholds will only be changed once those results show whether dropping the gate costs abstentions.
+On this corpus the gate blocked far more answerable questions than unanswerable ones, and the answer prompt already says "Tidak ditemukan" for most questions outside the document. The Streamlit app therefore defaults both gate sliders to 0; they can still be raised for stricter behaviour. The trade-off is one or two extra unanswerable questions answered (the KKN question gets an unrelated answer about non-active status) and slightly lower faithfulness.
 
 Typical unfaithful answers add true but unstated details, for example translating a degree into English when the context only gives the Indonesian name.
 
@@ -143,6 +143,7 @@ Typical unfaithful answers add true but unstated details, for example translatin
 
 * `scripts/chunk.py` did not reset `page_start` at a new heading, so cited page ranges were wrong (for example "F. Status Aktif" was cited as pages 2–5 instead of 5). Fixed.
 * The reranker was hard-coded to `device="cuda"`. It now uses CUDA when available and falls back to CPU.
+* The answer parser read the model's JSON with a non-greedy regex, so a quoted grade such as `nilai \"E\"` was cut to `nilai \`. Two answers about sanctions lost the grade this way and scored 3/5. The parser now uses `json.loads`, with an escape-aware regex as fallback; the numbers above were measured before this fix.
 * The predikat yudisium table exists in the PDF but is not extracted as text, so questions about cumlaude IPK ranges cannot be answered. It is kept in the golden set as an unanswerable case.
 
 ### Running it

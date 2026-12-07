@@ -292,8 +292,11 @@ with st.expander("Pengaturan", expanded=False):
         ollama_model = st.text_input("Model Ollama", value="qwen2.5:7b-instruct")
     
     with col_set2:
-        min_rerank = st.slider("Min Rerank Score", 0.0, 1.0, 0.10, 0.01)
-        min_cov = st.slider("Min Coverage", 0.0, 1.0, 0.05, 0.01)
+        # Defaults of 0 let the answer prompt decide when to abstain. On the golden set this
+        # answered 86% of answerable questions correctly vs 69% with 0.10/0.05, while
+        # abstaining on 13/15 unanswerable ones (14/15 with the gate). See README > Evaluation.
+        min_rerank = st.slider("Min Rerank Score", 0.0, 1.0, 0.0, 0.01)
+        min_cov = st.slider("Min Coverage", 0.0, 1.0, 0.0, 0.01)
     
     with col_set3:
         show_debug = st.checkbox("Tampilkan Debug Info", value=False)

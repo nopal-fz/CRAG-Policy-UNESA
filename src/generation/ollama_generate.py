@@ -101,6 +101,33 @@ def _fallback_extractive(context: str, payload: Dict[str, Any]) -> str:
     )
 
 
+def _parse_answer_json(blob: str) -> tuple[str, List[str], List[str]]:
+    """Read summary/steps/notes from the model's JSON.
+
+    json.loads handles escaped quotes such as nilai \\"E\\" inside a string,
+    which the old non-greedy regex cut off at the first quote. The regex path
+    stays as a fallback for slightly malformed JSON and now respects escapes.
+    """
+    import json
+
+    try:
+        data = json.loads(blob)
+        as_list = lambda v: [str(x).strip() for x in v] if isinstance(v, list) else []  # noqa: E731
+        return str(data.get("summary", "")).strip(), as_list(data.get("steps")), as_list(data.get("notes"))
+    except (ValueError, AttributeError):
+        pass
+
+    string = r'"((?:[^"\\]|\\.)*)"'
+    unescape = lambda t: t.replace('\\"', '"').replace("\\n", "\n").strip()  # noqa: E731
+    summary = re.search(r'"summary"\s*:\s*' + string, blob, flags=re.DOTALL)
+
+    def items(key: str) -> List[str]:
+        block = re.search(r'"' + key + r'"\s*:\s*\[(.*?)\]', blob, flags=re.DOTALL)
+        return [unescape(x) for x in re.findall(string, block.group(1), flags=re.DOTALL)] if block else []
+
+    return (unescape(summary.group(1)) if summary else ""), items("steps"), items("notes")
+
+
 class OllamaAnswerer:
     def __init__(
         self,
@@ -139,16 +166,7 @@ class OllamaAnswerer:
         if not _is_grounded(json_blob, context):
             return _fallback_extractive(context, payload)
 
-        summary = re.search(r"\"summary\"\s*:\s*\"(.*?)\"", json_blob, flags=re.DOTALL)
-        summary_txt = summary.group(1).strip() if summary else ""
-
-        steps = re.findall(r"\"steps\"\s*:\s*\[(.*?)\]", json_blob, flags=re.DOTALL)
-        steps_block = steps[0] if steps else ""
-        step_items = re.findall(r"\"(.*?)\"", steps_block, flags=re.DOTALL)
-
-        notes = re.findall(r"\"notes\"\s*:\s*\[(.*?)\]", json_blob, flags=re.DOTALL)
-        notes_block = notes[0] if notes else ""
-        note_items = re.findall(r"\"(.*?)\"", notes_block, flags=re.DOTALL)
+        summary_txt, step_items, note_items = _parse_answer_json(json_blob)
 
         # Render final 2–5 kalimat + bullet
         out = []

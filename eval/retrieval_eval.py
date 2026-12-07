@@ -37,8 +37,8 @@ GOLDEN = ROOT / "eval" / "golden_set.jsonl"
 OUT = ROOT / "eval" / "results"
 THRESHOLDS = ROOT / "eval" / "thresholds.json"
 
-# Gate thresholds used by app/streamlit_app.py today
-CURRENT_GATE = {"min_rerank": 0.10, "min_cov": 0.05}
+# Gate thresholds used by app/streamlit_app.py today (were 0.10 / 0.05 before the eval)
+CURRENT_GATE = {"min_rerank": 0.0, "min_cov": 0.0}
 K = 10  # depth for MRR
 ABLATION_RERANKERS = ["BAAI/bge-reranker-v2-m3"]
 def _load_script(name: str):

@@ -12,10 +12,10 @@ on:
         default: "0"
       min_rerank:
         description: "CRAG gate min rerank score"
-        default: "0.10"
+        default: "0.0"
       min_cov:
         description: "CRAG gate min keyword coverage"
-        default: "0.05"
+        default: "0.0"
       gen_model:
         description: "Groq generator model"
         default: "openai/gpt-oss-20b"
