@@ -100,6 +100,12 @@ def load_retrieval():
 
 
 @st.cache_resource
+def warm_state():
+    """Shared across sessions: whether the models have been loaded on this server."""
+    return {"ready": False}
+
+
+@st.cache_resource
 def load_llm(model: str):
     qt = QueryTransformer(llm=get_chat_model(model, temperature=0.0))
     answerer = OllamaAnswerer(llm=get_chat_model(model, temperature=0.1))
@@ -160,13 +166,13 @@ with st.form("ask", clear_on_submit=False, border=False):
 
 picked = st.pills("Coba contoh:", EXAMPLES, selection_mode="single", key="example")
 
+if not warm_state()["ready"]:
+    st.caption("Pertanyaan pertama setelah app lama tidak dibuka butuh 1 sampai 2 menit untuk menyiapkan model. Setelah itu jawaban keluar dalam beberapa detik.")
+
 # Settings widgets live in the footer; read their last values here so models load first
 llm_model = st.session_state.get("llm_model") or default_model()
 show_debug = st.session_state.get("show_debug", False)
 
-with st.spinner("Menyiapkan model dan indeks (pertama kali bisa ~1 menit)..."):
-    client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
-    qt, answerer = load_llm(llm_model)
 
 question = None
 if submitted and typed.strip():
@@ -183,6 +189,14 @@ if question:
         st.warning(f"Batas demo {MAX_QUESTIONS} pertanyaan per sesi tercapai. Muat ulang halaman untuk sesi baru.")
     else:
         st.session_state["asked"] = asked + 1
+        # Models load on the first question, so the page itself shows up immediately
+        warm = warm_state()
+        if not warm["ready"]:
+            with st.spinner("Menyiapkan model dan indeks. Ini cuma terjadi sekali, sekitar 1 sampai 2 menit..."):
+                load_retrieval()
+            warm["ready"] = True
+        client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
+        qt, answerer = load_llm(llm_model)
         with st.spinner("Mencari di pedoman dan menyusun jawaban..."):
             top, debug = crag_retrieve(
                 question=question,
