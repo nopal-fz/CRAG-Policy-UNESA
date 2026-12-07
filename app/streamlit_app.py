@@ -20,11 +20,7 @@ from src.retrieval.crag import crag_retrieve
 from src.generation.ollama_generate import OllamaAnswerer
 
 
-st.set_page_config(
-    page_title="Tanya Pedoman Akademik UNESA",
-    layout="wide",
-    initial_sidebar_state="collapsed"
-)
+st.set_page_config(page_title="Tanya Pedoman Akademik UNESA", layout="wide")
 
 CSS = """
 <style>
@@ -32,14 +28,12 @@ CSS = """
 h1, h2, h3 {letter-spacing: -0.015em;}
 .hero-eyebrow {font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #1D4ED8; margin-bottom: 0.35rem;}
 .hero-title {font-size: 2.15rem; font-weight: 700; line-height: 1.15; margin: 0 0 0.5rem 0; color: #0F172A;}
-.hero-sub {font-size: 1.02rem; color: #475569; max-width: 680px; margin: 0 0 1.1rem 0; line-height: 1.6;}
-.stat-row {display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1.6rem;}
-.stat {background: #FFFFFF; border: 1px solid #E2E6EE; border-radius: 999px; padding: 0.3rem 0.85rem; font-size: 0.85rem; color: #334155;}
-.stat b {color: #0F172A; font-weight: 600;}
+.hero-sub {font-size: 1.02rem; color: #475569; max-width: 680px; margin: 0 0 1.6rem 0; line-height: 1.6;}
 .section-label {font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #64748B; margin: 0.4rem 0 0.6rem 0;}
 .cite {display: inline-block; margin-top: 0.4rem; padding: 0.35rem 0.75rem; border-radius: 8px; background: #EEF2FF; color: #1E3A8A; font-size: 0.85rem; font-weight: 500;}
-.app-footer {margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid #E2E6EE; color: #64748B; font-size: 0.85rem;}
-.app-footer a {color: #1D4ED8; text-decoration: none;}
+.app-footer {margin: 3rem 0 0.9rem 0; border-top: 1px solid #E2E6EE;}
+.foot-text {color: #64748B; font-size: 0.85rem;}
+.foot-text a {color: #1D4ED8; text-decoration: none;}
 div[data-testid="stExpander"] pre, div[data-testid="stText"] {font-size: 0.86rem; line-height: 1.55; color: #334155;}
 div[data-testid="stForm"] {background: #FFFFFF; border: 1px solid #E2E6EE; border-radius: 14px; padding: 1rem 1.1rem 0.6rem 1.1rem;}
 div[data-testid="stVerticalBlockBorderWrapper"] {background: #FFFFFF;}
@@ -140,17 +134,6 @@ def split_reference(answer: str):
     return answer.strip(), ""
 
 
-# Sidebar: settings that do not change retrieval behaviour
-with st.sidebar:
-    st.markdown("### Pengaturan")
-    llm_model = st.text_input(f"Model ({PROVIDER})", value=default_model())
-    show_debug = st.toggle("Tampilkan detail retrieval", value=False)
-    st.divider()
-    st.caption(
-        "Hybrid retrieval (e5 + BM25), bge-reranker yang digabung dengan RRF, CRAG gate, "
-        f"lalu LLM mengekstrak jawaban dari satu chunk teratas. [Kode dan evaluasi]({REPO_URL})"
-    )
-
 # Header
 st.markdown(
     """
@@ -158,18 +141,9 @@ st.markdown(
     <h1 class="hero-title">Tanya pedoman akademik</h1>
     <p class="hero-sub">Jawaban diambil langsung dari pedoman lengkap dengan section dan halamannya.
     Kalau pedoman tidak membahasnya, sistem menjawab "Tidak ditemukan".</p>
-    <div class="stat-row">
-      <span class="stat">Retrieval hit@1 <b>0,95</b></span>
-      <span class="stat">Jawaban benar <b>86%</b></span>
-      <span class="stat">Dievaluasi pada <b>73 soal</b></span>
-    </div>
     """,
     unsafe_allow_html=True,
 )
-
-with st.spinner("Menyiapkan model dan indeks (pertama kali bisa ~1 menit)..."):
-    client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
-    qt, answerer = load_llm(llm_model)
 
 # Input
 with st.form("ask", clear_on_submit=False, border=False):
@@ -185,6 +159,14 @@ with st.form("ask", clear_on_submit=False, border=False):
         submitted = st.form_submit_button("Tanya", type="primary", use_container_width=True)
 
 picked = st.pills("Coba contoh:", EXAMPLES, selection_mode="single", key="example")
+
+# Settings widgets live in the footer; read their last values here so models load first
+llm_model = st.session_state.get("llm_model") or default_model()
+show_debug = st.session_state.get("show_debug", False)
+
+with st.spinner("Menyiapkan model dan indeks (pertama kali bisa ~1 menit)..."):
+    client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
+    qt, answerer = load_llm(llm_model)
 
 question = None
 if submitted and typed.strip():
@@ -251,8 +233,15 @@ if result:
         with st.expander("Detail retrieval (JSON)"):
             st.json(result["debug"])
 
-st.markdown(
-    f"""<div class="app-footer">Dibuat oleh Naufal Faiz Nugraha · <a href="{REPO_URL}">Kode, evaluasi, dan cara kerja</a>
-    · Jawaban bisa salah, cek kembali ke pedoman resmi.</div>""",
-    unsafe_allow_html=True,
-)
+st.markdown('<div class="app-footer"></div>', unsafe_allow_html=True)
+c_foot, c_set = st.columns([5, 1], vertical_alignment="center")
+with c_foot:
+    st.markdown(
+        f"""<span class="foot-text">Dibuat oleh Naufal Faiz Nugraha · <a href="{REPO_URL}">Kode, evaluasi, dan cara kerja</a>
+        · Jawaban bisa salah, cek kembali ke pedoman resmi.</span>""",
+        unsafe_allow_html=True,
+    )
+with c_set:
+    with st.popover("Pengaturan", use_container_width=True):
+        st.text_input(f"Model ({PROVIDER})", value=default_model(), key="llm_model")
+        st.toggle("Tampilkan detail retrieval", key="show_debug")
