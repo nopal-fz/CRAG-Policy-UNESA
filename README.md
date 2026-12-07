@@ -143,7 +143,7 @@ Typical unfaithful answers add true but unstated details, for example translatin
 
 * `scripts/chunk.py` did not reset `page_start` at a new heading, so cited page ranges were wrong (for example "F. Status Aktif" was cited as pages 2–5 instead of 5). Fixed.
 * The reranker was hard-coded to `device="cuda"`. It now uses CUDA when available and falls back to CPU.
-* The answer parser read the model's JSON with a non-greedy regex, so a quoted grade such as `nilai \"E\"` was cut to `nilai \`. Two answers about sanctions lost the grade this way and scored 3/5. The parser now uses `json.loads`, with an escape-aware regex as fallback; the numbers above were measured before this fix.
+* The answer parser read the model's JSON with a non-greedy regex, so a quoted grade such as `nilai \"E\"` was cut to `nilai \`. Two answers about sanctions lost the grade this way and scored 3/5. The parser now uses `json.loads`, with an escape-aware regex as fallback; the table above was measured before this fix, and re-running those two questions afterwards scores both 5/5.
 * The predikat yudisium table exists in the PDF but is not extracted as text, so questions about cumlaude IPK ranges cannot be answered. It is kept in the golden set as an unanswerable case.
 
 ### Running it
