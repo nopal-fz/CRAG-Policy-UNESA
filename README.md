@@ -114,7 +114,7 @@ Only the top-ranked chunk is passed to the LLM, so **hit@1** is the metric that 
 What the evaluation showed:
 
 * **The cross-encoder alone made retrieval worse.** It pulled questions such as "Berapa IPK minimal untuk lulus?" toward the long degree-table chunks. Fusing the hybrid and rerank rankings with reciprocal rank fusion keeps the reranker's gains and removes most of its mistakes, so `crag_retrieve` now orders evidence by RRF while the CRAG gate still uses cross-encoder scores.
-* **Casual questions are the weak spot.** All three remaining top-1 misses are casual phrasings (hit@1 0.625 casual vs 1.000 formal). The app's LLM query rewriting is designed for this case but is not part of the CPU evaluation yet.
+* **Casual questions are the weak spot.** All three remaining top-1 misses are casual phrasings (hit@1 0.625 casual vs 1.000 formal). LLM query rewriting (`src/retrieval/query_transform.py`) targets this case, but in the current gate-off setup the first attempt always passes, so its variants were never used; it is off by default (`QUERY_TRANSFORM=0`) until variants are fused with RRF and measured.
 
 ### CRAG gate
 
@@ -139,7 +139,7 @@ Results on all 73 questions. Free-tier token limits split some runs in two; each
 | RRF ordering + gate 0.10/0.05 | 72.4% | 69.0% | 90.5% | 14/15 | 74.0% |
 | **RRF ordering, no gate (current app default)** | 91.4% | **86.2%** | 84.9% | 13/15 | **86.3%** |
 
-On this corpus the gate blocked far more answerable questions than unanswerable ones, and the answer prompt already says "Tidak ditemukan" for most questions outside the document. The Streamlit app therefore defaults both gate sliders to 0; they can still be raised for stricter behaviour. The trade-off is one or two extra unanswerable questions answered (the KKN question gets an unrelated answer about non-active status) and slightly lower faithfulness.
+On this corpus the gate blocked far more answerable questions than unanswerable ones, and the answer prompt already says "Tidak ditemukan" for most questions outside the document. The app therefore runs with both thresholds at 0; set `GATE_MIN_RERANK` and `GATE_MIN_COV` for stricter behaviour. The trade-off is one or two extra unanswerable questions answered (the KKN question gets an unrelated answer about non-active status) and slightly lower faithfulness.
 
 Typical unfaithful answers add true but unstated details, for example translating a degree into English when the context only gives the Indonesian name.
 
@@ -205,6 +205,8 @@ LLM_PROVIDER=groq GROQ_API_KEY=... streamlit run app/streamlit_app.py
 | `OLLAMA_BASE_URL` | Ollama default | e.g. `http://host.docker.internal:11434` from Docker |
 | `QDRANT_URL` | unset (in-memory) | Use an external Qdrant indexed with `src/indexing/index_qdrant.py` |
 | `MAX_QUESTIONS_PER_SESSION` | `0` (unlimited) | Protects a shared API quota on public demos |
+| `GATE_MIN_RERANK`, `GATE_MIN_COV` | `0`, `0` | CRAG gate thresholds; raise for stricter abstention (see Evaluation) |
+| `QUERY_TRANSFORM` | `0` | `1` = LLM query rewriting (3 extra calls per question) |
 
 With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM_PROVIDER=groq -e GROQ_API_KEY=... crag-unesa`.
 

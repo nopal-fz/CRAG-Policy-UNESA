@@ -257,6 +257,14 @@ PDF_PATH = ROOT / "data" / "pedoman-akademik-unesa-2024.pdf"
 PROVIDER = llm_provider()
 # 0 = unlimited; hosted demos set this to protect the shared API quota
 MAX_QUESTIONS = int(os.getenv("MAX_QUESTIONS_PER_SESSION", "0"))
+# CRAG gate thresholds. 0 lets the answer prompt decide when to abstain: on the golden set
+# this answered 86% of answerable questions correctly vs 69% with 0.10/0.05, while
+# abstaining on 13/15 unanswerable ones (14/15 with the gate). See README > Evaluation.
+MIN_RERANK = float(os.getenv("GATE_MIN_RERANK", "0"))
+MIN_COV = float(os.getenv("GATE_MIN_COV", "0"))
+# Off by default: with the gate at 0 the first attempt (the original question) always
+# passes, so the extra variants were never used and only cost 3 LLM calls.
+USE_QUERY_TRANSFORM = os.getenv("QUERY_TRANSFORM", "0").strip().lower() in {"1", "true", "yes"}
 
 
 def _load_script(name: str):
@@ -328,24 +336,16 @@ def rujukan_str(p):
 
 # Header
 st.title("UNESA Pedoman Akademik with CRAG")
-st.caption("Query Transform → Hybrid Search → Reranking → CRAG Gate → Answer Generation")
+st.caption("Hybrid Search → Reranking → RRF → CRAG Gate → Answer Generation")
 
-# Settings in expander
+# Settings in expander: only the model is user-facing
 with st.expander("Pengaturan", expanded=False):
-    col_set1, col_set2, col_set3 = st.columns(3)
-    
+    col_set1, col_set2 = st.columns(2)
+
     with col_set1:
         llm_model = st.text_input(f"Model ({PROVIDER})", value=default_model())
-        use_qt = st.checkbox("Query transform (3 extra LLM calls)", value=True)
-    
+
     with col_set2:
-        # Defaults of 0 let the answer prompt decide when to abstain. On the golden set this
-        # answered 86% of answerable questions correctly vs 69% with 0.10/0.05, while
-        # abstaining on 13/15 unanswerable ones (14/15 with the gate). See README > Evaluation.
-        min_rerank = st.slider("Min Rerank Score", 0.0, 1.0, 0.0, 0.01)
-        min_cov = st.slider("Min Coverage", 0.0, 1.0, 0.0, 0.01)
-    
-    with col_set3:
         show_debug = st.checkbox("Tampilkan Debug Info", value=False)
 
 # Load components
@@ -379,9 +379,9 @@ if st.button("Dapatkan Jawaban"):
                 chunks_payload=chunks_payload,
                 bm25=bm25,
                 reranker=reranker,
-                qt=qt if use_qt else None,
-                min_rerank=min_rerank,
-                min_cov=min_cov,
+                qt=qt if USE_QUERY_TRANSFORM else None,
+                min_rerank=MIN_RERANK,
+                min_cov=MIN_COV,
             )
 
         st.markdown("---")
@@ -448,7 +448,7 @@ st.markdown("""
 <div style='text-align: center; margin-top: 2rem; padding: 1.5rem; 
             background: rgba(255,255,255,0.7); border-radius: 12px;'>
     <p style='color: #64748b; margin: 0; font-size: 0.95rem;'>
-        Powered by <strong style='color: #1e40af;'>UNESA CRAG</strong> | Query Transform + Hybrid Retrieval + RRF + Ollama/Groq
+        Powered by <strong style='color: #1e40af;'>UNESA CRAG</strong> | Hybrid Retrieval + RRF + Ollama/Groq
     </p>
 </div>
 """, unsafe_allow_html=True)
