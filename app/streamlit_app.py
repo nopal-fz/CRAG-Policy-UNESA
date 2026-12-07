@@ -7,9 +7,8 @@ import streamlit as st
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
-import html
 import importlib.util
-import re
+from html import escape as html_escape
 from pathlib import Path
 
 from src.indexing.index_qdrant import index_chunks
@@ -22,234 +21,31 @@ from src.generation.ollama_generate import OllamaAnswerer
 
 
 st.set_page_config(
-    page_title="UNESA CRAG", 
+    page_title="Tanya Pedoman Akademik UNESA",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
 
-# Custom CSS tanpa sidebar
-st.markdown("""
+CSS = """
 <style>
-    /* Import Google Fonts */
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
-    
-    /* Global Styling */
-    .main {
-        background: linear-gradient(135deg, #f0f4f8 0%, #e6eef5 100%);
-        font-family: 'Inter', sans-serif;
-        max-width: 1400px;
-        margin: 0 auto;
-    }
-    
-    /* Hide sidebar */
-    [data-testid="stSidebar"] {
-        display: none;
-    }
-    
-    /* Fix untuk semua text */
-    p, span, div, label {
-        color: #1e293b !important;
-    }
-    
-    /* Header Title */
-    h1 {
-        color: #1e40af !important;
-        font-weight: 800;
-        text-align: center;
-        padding: 1rem 0;
-        font-size: 2.5rem !important;
-        margin-bottom: 0.5rem;
-    }
-    
-    /* Caption/Subtitle */
-    .stCaption {
-        text-align: center;
-        color: #64748b !important;
-        font-size: 1rem;
-        margin-bottom: 2rem;
-    }
-    
-    /* Settings Card */
-    .settings-card {
-        background: white;
-        border-radius: 16px;
-        padding: 2rem;
-        box-shadow: 0 4px 16px rgba(0,0,0,0.08);
-        margin-bottom: 2rem;
-    }
-    
-    /* Text Input */
-    .stTextInput input {
-        border: 2px solid #3b82f6;
-        border-radius: 12px;
-        padding: 1rem;
-        font-size: 1.1rem;
-        transition: all 0.3s ease;
-        background: white;
-        box-shadow: 0 2px 8px rgba(59, 130, 246, 0.1);
-        color: #1e293b !important;
-    }
-    
-    .stTextInput input:focus {
-        border-color: #2563eb;
-        box-shadow: 0 4px 16px rgba(59, 130, 246, 0.25);
-        transform: translateY(-2px);
-    }
-    
-    .stTextInput input::placeholder {
-        color: #94a3b8 !important;
-    }
-    
-    .stTextInput label {
-        color: #1e293b !important;
-        font-weight: 600;
-    }
-    
-    /* Slider */
-    .stSlider {
-        padding: 0.5rem 0;
-    }
-    
-    .stSlider label {
-        color: #1e293b !important;
-        font-weight: 600;
-        font-size: 0.95rem;
-    }
-    
-    /* Checkbox */
-    .stCheckbox label {
-        color: #1e293b !important;
-        font-weight: 600;
-    }
-    
-    /* Button */
-    .stButton button {
-        background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-        color: white !important;
-        border: none;
-        border-radius: 12px;
-        padding: 0.75rem 2rem;
-        font-weight: 600;
-        font-size: 1.1rem;
-        transition: all 0.3s ease;
-        box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
-        width: 100%;
-    }
-    
-    .stButton button:hover {
-        background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-        box-shadow: 0 6px 20px rgba(59, 130, 246, 0.4);
-        transform: translateY(-2px);
-    }
-    
-    /* Subheader */
-    h2 {
-        color: #1e40af !important;
-        font-weight: 700;
-        border-bottom: 3px solid #3b82f6;
-        padding-bottom: 0.5rem;
-        margin-top: 2rem;
-        margin-bottom: 1rem;
-    }
-    
-    h3 {
-        color: #2563eb !important;
-        font-weight: 600;
-        margin-top: 1.5rem;
-        margin-bottom: 1rem;
-    }
-    
-    /* Info Box */
-    .stInfo {
-        background: #dbeafe;
-        border-left: 4px solid #3b82f6;
-        border-radius: 8px;
-        padding: 1rem;
-    }
-    
-    .stInfo p {
-        color: #1e40af !important;
-    }
-    
-    /* Warning Box */
-    .stWarning {
-        background: #fef3c7;
-        border-left: 4px solid #f59e0b;
-        border-radius: 8px;
-        padding: 1rem;
-    }
-    
-    .stWarning p {
-        color: #92400e !important;
-    }
-    
-    /* Markdown containers */
-    .stMarkdown {
-        color: #1e293b !important;
-    }
-    
-    /* Text Display */
-    .stText {
-        background: #f8fafc;
-        border-left: 4px solid #3b82f6;
-        padding: 1rem;
-        border-radius: 8px;
-        margin: 0.5rem 0;
-        font-family: 'Courier New', monospace;
-        font-size: 0.9rem;
-        line-height: 1.6;
-        color: #1e293b !important;
-    }
-    
-    /* JSON Display */
-    .stJson {
-        background: #1e293b;
-        border-radius: 12px;
-        padding: 1.5rem;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    }
-    
-    /* Columns */
-    [data-testid="column"] {
-        background: white;
-        border-radius: 16px;
-        padding: 2rem;
-        box-shadow: 0 4px 16px rgba(0,0,0,0.08);
-        margin: 0.5rem;
-    }
-    
-    [data-testid="column"] * {
-        color: #1e293b !important;
-    }
-    
-    /* Block Container */
-    .block-container {
-        padding-top: 3rem;
-        padding-bottom: 3rem;
-        max-width: 100%;
-    }
-    
-    /* Spinner */
-    .stSpinner > div {
-        border-top-color: #3b82f6 !important;
-    }
-    
-    /* Expander */
-    .streamlit-expanderHeader {
-        background: #f1f5f9;
-        border-radius: 8px;
-        font-weight: 600;
-        color: #1e40af !important;
-    }
-    
-    /* Custom divider */
-    hr {
-        border: none;
-        border-top: 2px solid #e2e8f0;
-        margin: 2rem 0;
-    }
+.block-container {max-width: 1120px; padding-top: 3.6rem; padding-bottom: 3rem;}
+h1, h2, h3 {letter-spacing: -0.015em;}
+.hero-eyebrow {font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #1D4ED8; margin-bottom: 0.35rem;}
+.hero-title {font-size: 2.15rem; font-weight: 700; line-height: 1.15; margin: 0 0 0.5rem 0; color: #0F172A;}
+.hero-sub {font-size: 1.02rem; color: #475569; max-width: 680px; margin: 0 0 1.1rem 0; line-height: 1.6;}
+.stat-row {display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1.6rem;}
+.stat {background: #FFFFFF; border: 1px solid #E2E6EE; border-radius: 999px; padding: 0.3rem 0.85rem; font-size: 0.85rem; color: #334155;}
+.stat b {color: #0F172A; font-weight: 600;}
+.section-label {font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #64748B; margin: 0.4rem 0 0.6rem 0;}
+.cite {display: inline-block; margin-top: 0.4rem; padding: 0.35rem 0.75rem; border-radius: 8px; background: #EEF2FF; color: #1E3A8A; font-size: 0.85rem; font-weight: 500;}
+.app-footer {margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid #E2E6EE; color: #64748B; font-size: 0.85rem;}
+.app-footer a {color: #1D4ED8; text-decoration: none;}
+div[data-testid="stExpander"] pre, div[data-testid="stText"] {font-size: 0.86rem; line-height: 1.55; color: #334155;}
+div[data-testid="stForm"] {background: #FFFFFF; border: 1px solid #E2E6EE; border-radius: 14px; padding: 1rem 1.1rem 0.6rem 1.1rem;}
+div[data-testid="stVerticalBlockBorderWrapper"] {background: #FFFFFF;}
 </style>
-""", unsafe_allow_html=True)
+"""
+st.markdown(CSS, unsafe_allow_html=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 CHUNKS_PATH = ROOT / "data" / "chunks.jsonl"
@@ -316,62 +112,96 @@ def load_llm(model: str):
     return qt, answerer
 
 
-def answer_html(text: str) -> str:
-    """Escape model output before it goes into the HTML card, keeping bold and line breaks."""
-    safe = html.escape(text)
-    safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
-    return safe.replace("\n", "<br>")
-
-
 def rujukan_str(p):
-    sec = (p.get("section","") or "").strip()
-    bab = (p.get("bab","") or "").strip()
-    pages = f"hlm {p.get('page_start')}-{p.get('page_end')}"
+    start, end = p.get("page_start"), p.get("page_end")
+    pages = f"hlm {start}" if start == end else f"hlm {start}-{end}"
+    sec = (p.get("section", "") or "").strip()
+    bab = (p.get("bab", "") or "").strip()
     if bab and sec:
         return f"{bab} – {sec} ({pages})"
-    if bab:
-        return f"{bab} ({pages})"
-    return f"({pages})"
+    return f"{bab or 'Pendahuluan'} ({pages})"
 
+
+EXAMPLES = [
+    "Berapa lama maksimal cuti akademik?",
+    "Berapa IPK minimal untuk dinyatakan lulus?",
+    "Berapa skor TOEFL minimal untuk yudisium?",
+    "Apa sanksi menyontek atau plagiasi?",
+    "Berapa nominal UKT prodi Sains Data?",
+]
+REPO_URL = "https://github.com/nopal-fz/CRAG-Policy-UNESA"
+
+
+def split_reference(answer: str):
+    """Separate the trailing 'Rujukan: ...' line so it can be shown as a citation chip."""
+    lines = answer.rstrip().splitlines()
+    if lines and lines[-1].strip().startswith("Rujukan:"):
+        return "\n".join(lines[:-1]).strip(), lines[-1].strip().removeprefix("Rujukan:").strip().rstrip(".")
+    return answer.strip(), ""
+
+
+# Sidebar: settings that do not change retrieval behaviour
+with st.sidebar:
+    st.markdown("### Pengaturan")
+    llm_model = st.text_input(f"Model ({PROVIDER})", value=default_model())
+    show_debug = st.toggle("Tampilkan detail retrieval", value=False)
+    st.divider()
+    st.caption(
+        "Hybrid retrieval (e5 + BM25), bge-reranker yang digabung dengan RRF, CRAG gate, "
+        f"lalu LLM mengekstrak jawaban dari satu chunk teratas. [Kode dan evaluasi]({REPO_URL})"
+    )
 
 # Header
-st.title("UNESA Pedoman Akademik with CRAG")
-st.caption("Hybrid Search → Reranking → RRF → CRAG Gate → Answer Generation")
+st.markdown(
+    """
+    <div class="hero-eyebrow">Pedoman Akademik UNESA 2024</div>
+    <h1 class="hero-title">Tanya pedoman akademik</h1>
+    <p class="hero-sub">Jawaban diambil langsung dari pedoman lengkap dengan section dan halamannya.
+    Kalau pedoman tidak membahasnya, sistem menjawab "Tidak ditemukan".</p>
+    <div class="stat-row">
+      <span class="stat">Retrieval hit@1 <b>0,95</b></span>
+      <span class="stat">Jawaban benar <b>86%</b></span>
+      <span class="stat">Dievaluasi pada <b>73 soal</b></span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-# Settings in expander: only the model is user-facing
-with st.expander("Pengaturan", expanded=False):
-    col_set1, col_set2 = st.columns(2)
-
-    with col_set1:
-        llm_model = st.text_input(f"Model ({PROVIDER})", value=default_model())
-
-    with col_set2:
-        show_debug = st.checkbox("Tampilkan Debug Info", value=False)
-
-# Load components
 with st.spinner("Menyiapkan model dan indeks (pertama kali bisa ~1 menit)..."):
     client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
     qt, answerer = load_llm(llm_model)
 
-st.markdown("---")
+# Input
+with st.form("ask", clear_on_submit=False, border=False):
+    c_in, c_btn = st.columns([5, 1], vertical_alignment="bottom")
+    with c_in:
+        typed = st.text_input(
+            "Pertanyaan",
+            key="question",
+            placeholder="Contoh: Bagaimana prosedur cuti akademik?",
+            label_visibility="collapsed",
+        )
+    with c_btn:
+        submitted = st.form_submit_button("Tanya", type="primary", use_container_width=True)
 
-# Input section
-st.markdown("### Tanyakan Sesuatu")
-question = st.text_input(
-    "Pertanyaan Anda:", 
-    placeholder="Contoh: Bagaimana prosedur cuti akademik?",
-    label_visibility="collapsed"
-)
+picked = st.pills("Coba contoh:", EXAMPLES, selection_mode="single", key="example")
 
-if st.button("Dapatkan Jawaban"):
+question = None
+if submitted and typed.strip():
+    question = typed.strip()
+elif submitted:
+    st.warning("Tulis pertanyaannya dulu.")
+elif picked and picked != st.session_state.get("last_example"):
+    question = picked
+st.session_state["last_example"] = picked
+
+if question:
     asked = st.session_state.get("asked", 0)
-    if not question:
-        st.warning("Silakan masukkan pertanyaan terlebih dahulu!")
-    elif MAX_QUESTIONS and asked >= MAX_QUESTIONS:
+    if MAX_QUESTIONS and asked >= MAX_QUESTIONS:
         st.warning(f"Batas demo {MAX_QUESTIONS} pertanyaan per sesi tercapai. Muat ulang halaman untuk sesi baru.")
     else:
         st.session_state["asked"] = asked + 1
-        with st.spinner("Memproses pertanyaan Anda..."):
+        with st.spinner("Mencari di pedoman dan menyusun jawaban..."):
             top, debug = crag_retrieve(
                 question=question,
                 client=client,
@@ -383,72 +213,46 @@ if st.button("Dapatkan Jawaban"):
                 min_rerank=MIN_RERANK,
                 min_cov=MIN_COV,
             )
-
-        st.markdown("---")
-        
-        col1, col2 = st.columns([1, 1])
-
-        with col1:
-            st.markdown("## Jawaban")
             ans = answerer.answer(question, top)
-            st.markdown(f"""
-            <div style='background: white; padding: 2rem; border-radius: 12px; 
-                        box-shadow: 0 2px 8px rgba(0,0,0,0.08); 
-                        border-left: 4px solid #3b82f6; color: #1e293b;
-                        line-height: 1.8;'>
-                {answer_html(ans)}
-            </div>
-            """, unsafe_allow_html=True)
+        st.session_state["result"] = {"question": question, "answer": ans, "top": top, "debug": debug}
 
-            if show_debug:
-                st.markdown("---")
-                st.markdown("## Debug Info")
-                st.json(debug)
+result = st.session_state.get("result")
+if result:
+    body, ref = split_reference(result["answer"])
+    not_found = body.lower().startswith("tidak ditemukan")
 
-        with col2:
-            st.markdown("## Sumber Evidence")
-            if not top:
-                st.info("Tidak ada evidence yang lolos gate.")
+    col_ans, col_src = st.columns([3, 2], gap="large")
+
+    with col_ans:
+        st.markdown('<div class="section-label">Jawaban</div>', unsafe_allow_html=True)
+        with st.container(border=True):
+            st.markdown(f"**{result['question']}**")
+            if not_found:
+                st.info(body)
             else:
-                for i, item in enumerate(top, start=1):
-                    p = item["payload"]
-                    
-                    # Evidence card
-                    st.markdown(f"""
-                    <div style='background: white; padding: 1.5rem; border-radius: 12px; 
-                                margin-bottom: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-                                border-left: 4px solid #3b82f6;'>
-                        <div style='display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;'>
-                            <h4 style='color: #1e40af; margin: 0; font-weight: 600;'>#{i} {p.get('chunk_id')}</h4>
-                            <div>
-                                <span style='display: inline-block; background: #3b82f6; color: white; 
-                                             padding: 0.25rem 0.75rem; border-radius: 20px; 
-                                             font-size: 0.85rem; font-weight: 600; margin: 0 0.25rem;'>
-                                    Hybrid: {item.get('score_hybrid',0):.4f}
-                                </span>
-                                <span style='display: inline-block; background: #2563eb; color: white; 
-                                             padding: 0.25rem 0.75rem; border-radius: 20px; 
-                                             font-size: 0.85rem; font-weight: 600; margin: 0 0.25rem;'>
-                                    Rerank: {item.get('score_rerank',0):.4f}
-                                </span>
-                            </div>
-                        </div>
-                        <p style='color: #64748b; font-size: 0.9rem; margin-bottom: 0;'>
-                            {rujukan_str(p)}
-                        </p>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
-                    txt = p.get("text","")
-                    st.text(txt[:1400] + ("..." if len(txt) > 1400 else ""))
+                st.markdown(body)  # st.markdown escapes HTML, so model output is safe to render
+                if ref:
+                    st.markdown(f'<span class="cite">Rujukan: {html_escape(ref)}</span>', unsafe_allow_html=True)
 
-# Footer
-st.markdown("---")
-st.markdown("""
-<div style='text-align: center; margin-top: 2rem; padding: 1.5rem; 
-            background: rgba(255,255,255,0.7); border-radius: 12px;'>
-    <p style='color: #64748b; margin: 0; font-size: 0.95rem;'>
-        Powered by <strong style='color: #1e40af;'>UNESA CRAG</strong> | Hybrid Retrieval + RRF + Ollama/Groq
-    </p>
-</div>
-""", unsafe_allow_html=True)
+    with col_src:
+        st.markdown('<div class="section-label">Sumber dari pedoman</div>', unsafe_allow_html=True)
+        top = result["top"]
+        if not top:
+            st.caption("Tidak ada bagian pedoman yang lolos gate.")
+        for i, item in enumerate(top[:4], start=1):
+            p = item["payload"]
+            label = f"{'Dipakai untuk jawaban · ' if i == 1 else ''}{rujukan_str(p)}"
+            with st.expander(label, expanded=(i == 1 and not not_found)):
+                st.caption(f"Skor hybrid {item.get('score_hybrid', 0):.3f} · rerank {item.get('score_rerank', 0):.3f}")
+                with st.container(height=260, border=False):
+                    st.text(p.get("text", ""))
+
+    if show_debug:
+        with st.expander("Detail retrieval (JSON)"):
+            st.json(result["debug"])
+
+st.markdown(
+    f"""<div class="app-footer">Dibuat oleh Naufal Faiz Nugraha · <a href="{REPO_URL}">Kode, evaluasi, dan cara kerja</a>
+    · Jawaban bisa salah, cek kembali ke pedoman resmi.</div>""",
+    unsafe_allow_html=True,
+)

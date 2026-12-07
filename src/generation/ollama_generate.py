@@ -147,7 +147,9 @@ class OllamaAnswerer:
         payload = _pick_top_payload(top_chunks)
         context = _build_context(payload)
         section = (payload.get("section") or "").strip() or "bagian yang relevan"
-        rujukan = f"{payload.get('bab','')} – {payload.get('section','')} (hlm {payload.get('page_start')}-{payload.get('page_end')})"
+        start, end = payload.get("page_start"), payload.get("page_end")
+        pages = f"hlm {start}" if start == end else f"hlm {start}-{end}"
+        rujukan = f"{payload.get('bab','')} – {payload.get('section','')} ({pages})"
 
         if not context.strip():
             return "Tidak ditemukan di Pedoman Administrasi Akademik dan Kelulusan UNESA 2024."
