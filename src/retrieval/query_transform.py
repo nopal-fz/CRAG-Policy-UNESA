@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Dict
+from typing import List
 import re
 
 from langchain_ollama import ChatOllama
@@ -40,8 +40,10 @@ class QueryTransformer:
         ollama_model: str = "qwen2.5:7b-instruct",
         base_url: str | None = None,
         temperature: float = 0.0,
+        llm=None,
     ):
-        self.llm = ChatOllama(
+        # llm lets callers plug in any LangChain chat model (e.g. ChatGroq)
+        self.llm = llm if llm is not None else ChatOllama(
             model=ollama_model,
             base_url=base_url,  # None -> default Ollama local
             temperature=temperature,

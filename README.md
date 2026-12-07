@@ -178,6 +178,38 @@ In CI, `retrieval-eval` runs on every push or PR that touches retrieval code, an
 
 ---
 
+## Running the App
+
+The app indexes the 30 chunks into an in-memory Qdrant at startup, so no database is needed.
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -r deploy/requirements-app.txt
+
+# Local LLM via Ollama (default)
+ollama pull qwen2.5:7b-instruct
+streamlit run app/streamlit_app.py
+
+# Or Groq
+LLM_PROVIDER=groq GROQ_API_KEY=... streamlit run app/streamlit_app.py
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LLM_PROVIDER` | `ollama` | `ollama` or `groq` |
+| `LLM_MODEL` | `qwen2.5:7b-instruct` / `openai/gpt-oss-20b` | Chat model for query transform and answers |
+| `OLLAMA_BASE_URL` | Ollama default | e.g. `http://host.docker.internal:11434` from Docker |
+| `QDRANT_URL` | unset (in-memory) | Use an external Qdrant indexed with `src/indexing/index_qdrant.py` |
+| `MAX_QUESTIONS_PER_SESSION` | `0` (unlimited) | Protects a shared API quota on public demos |
+
+With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM_PROVIDER=groq -e GROQ_API_KEY=... crag-unesa`.
+
+### Deployment
+
+`.github/workflows/deploy-space.yml` deploys every push to `main` that touches the app to a Hugging Face Space. It first builds the Space image and loads the app inside it (`deploy/smoke_test.py`), then uploads a two-file Space (`deploy/space/`) whose Dockerfile clones this repository at the pushed commit. The Space runs on Groq with a 15-question limit per session.
+
+---
+
 ## Example Behavior
 
 **Question:**
@@ -209,6 +241,10 @@ crag-unesa-policy-qa/
 │   ├── utils/
 │   └── prompts/
 │   └── indexing/
+├── deploy/
+│   ├── space/               # Hugging Face Space Dockerfile + README
+│   ├── prepare.py           # build-time chunking + model download
+│   └── smoke_test.py
 ├── eval/
 │   ├── golden_set.jsonl
 │   ├── retrieval_eval.py

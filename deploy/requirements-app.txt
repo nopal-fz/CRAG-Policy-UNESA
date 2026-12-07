@@ -1,0 +1,9 @@
+streamlit
+qdrant-client
+sentence-transformers
+rank-bm25
+pdfplumber
+tqdm
+langchain-core
+langchain-groq
+langchain-ollama

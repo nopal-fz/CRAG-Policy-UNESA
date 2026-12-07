@@ -7,6 +7,13 @@ import streamlit as st
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
+import html
+import importlib.util
+import re
+from pathlib import Path
+
+from src.indexing.index_qdrant import index_chunks
+from src.llm import default_model, get_chat_model, llm_provider
 from src.retrieval.hybrid_retriever import build_bm25
 from src.retrieval.reranker import Reranker
 from src.retrieval.query_transform import QueryTransformer
@@ -15,7 +22,7 @@ from src.generation.ollama_generate import OllamaAnswerer
 
 
 st.set_page_config(
-    page_title="UNESA CRAG (Ollama)", 
+    page_title="UNESA CRAG", 
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -244,13 +251,42 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+ROOT = Path(__file__).resolve().parents[1]
+CHUNKS_PATH = ROOT / "data" / "chunks.jsonl"
+PDF_PATH = ROOT / "data" / "pedoman-akademik-unesa-2024.pdf"
+PROVIDER = llm_provider()
+# 0 = unlimited; hosted demos set this to protect the shared API quota
+MAX_QUESTIONS = int(os.getenv("MAX_QUESTIONS_PER_SESSION", "0"))
+
+
+def _load_script(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_chunks():
+    """Use data/chunks.jsonl when present, otherwise parse and chunk the PDF in-process."""
+    if CHUNKS_PATH.exists():
+        return [json.loads(l) for l in open(CHUNKS_PATH, "r", encoding="utf-8")]
+    pages = _load_script("ingest_pdf").extract_pages(str(PDF_PATH))
+    return _load_script("chunk").chunk_pages(pages)
+
+
 @st.cache_resource
-def load_components(ollama_model: str):
-    client = QdrantClient(url="http://localhost:6333")
+def load_retrieval():
     embedder = SentenceTransformer("intfloat/multilingual-e5-small")
     reranker = Reranker("BAAI/bge-reranker-base", device=None)
+    chunks = load_chunks()
 
-    chunks = [json.loads(l) for l in open("data/chunks.jsonl", "r", encoding="utf-8")]
+    qdrant_url = os.getenv("QDRANT_URL")
+    if qdrant_url:
+        client = QdrantClient(url=qdrant_url)  # expects an index built by src/indexing/index_qdrant.py
+    else:
+        client = QdrantClient(":memory:")  # the corpus is small enough to index at startup
+        index_chunks(client, embedder, chunks)
+
     chunks_payload = [{
         "chunk_id": c["chunk_id"],
         "text": c["text"],
@@ -262,11 +298,21 @@ def load_components(ollama_model: str):
     } for c in chunks]
 
     bm25 = build_bm25(chunks_payload)
+    return client, embedder, reranker, chunks_payload, bm25
 
-    qt = QueryTransformer(ollama_model=ollama_model, temperature=0.0)
-    answerer = OllamaAnswerer(model=ollama_model, temperature=0.1)
 
-    return client, embedder, reranker, chunks_payload, bm25, qt, answerer
+@st.cache_resource
+def load_llm(model: str):
+    qt = QueryTransformer(llm=get_chat_model(model, temperature=0.0))
+    answerer = OllamaAnswerer(llm=get_chat_model(model, temperature=0.1))
+    return qt, answerer
+
+
+def answer_html(text: str) -> str:
+    """Escape model output before it goes into the HTML card, keeping bold and line breaks."""
+    safe = html.escape(text)
+    safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+    return safe.replace("\n", "<br>")
 
 
 def rujukan_str(p):
@@ -289,7 +335,8 @@ with st.expander("Pengaturan", expanded=False):
     col_set1, col_set2, col_set3 = st.columns(3)
     
     with col_set1:
-        ollama_model = st.text_input("Model Ollama", value="qwen2.5:7b-instruct")
+        llm_model = st.text_input(f"Model ({PROVIDER})", value=default_model())
+        use_qt = st.checkbox("Query transform (3 extra LLM calls)", value=True)
     
     with col_set2:
         # Defaults of 0 let the answer prompt decide when to abstain. On the golden set this
@@ -302,7 +349,9 @@ with st.expander("Pengaturan", expanded=False):
         show_debug = st.checkbox("Tampilkan Debug Info", value=False)
 
 # Load components
-client, embedder, reranker, chunks_payload, bm25, qt, answerer = load_components(ollama_model)
+with st.spinner("Menyiapkan model dan indeks (pertama kali bisa ~1 menit)..."):
+    client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
+    qt, answerer = load_llm(llm_model)
 
 st.markdown("---")
 
@@ -315,9 +364,13 @@ question = st.text_input(
 )
 
 if st.button("Dapatkan Jawaban"):
+    asked = st.session_state.get("asked", 0)
     if not question:
         st.warning("Silakan masukkan pertanyaan terlebih dahulu!")
+    elif MAX_QUESTIONS and asked >= MAX_QUESTIONS:
+        st.warning(f"Batas demo {MAX_QUESTIONS} pertanyaan per sesi tercapai. Muat ulang halaman untuk sesi baru.")
     else:
+        st.session_state["asked"] = asked + 1
         with st.spinner("Memproses pertanyaan Anda..."):
             top, debug = crag_retrieve(
                 question=question,
@@ -326,7 +379,7 @@ if st.button("Dapatkan Jawaban"):
                 chunks_payload=chunks_payload,
                 bm25=bm25,
                 reranker=reranker,
-                qt=qt,
+                qt=qt if use_qt else None,
                 min_rerank=min_rerank,
                 min_cov=min_cov,
             )
@@ -343,7 +396,7 @@ if st.button("Dapatkan Jawaban"):
                         box-shadow: 0 2px 8px rgba(0,0,0,0.08); 
                         border-left: 4px solid #3b82f6; color: #1e293b;
                         line-height: 1.8;'>
-                {ans}
+                {answer_html(ans)}
             </div>
             """, unsafe_allow_html=True)
 
@@ -395,7 +448,7 @@ st.markdown("""
 <div style='text-align: center; margin-top: 2rem; padding: 1.5rem; 
             background: rgba(255,255,255,0.7); border-radius: 12px;'>
     <p style='color: #64748b; margin: 0; font-size: 0.95rem;'>
-        Powered by <strong style='color: #1e40af;'>UNESA CRAG</strong> | Query Transform + Hybrid Retrieval + Ollama
+        Powered by <strong style='color: #1e40af;'>UNESA CRAG</strong> | Query Transform + Hybrid Retrieval + RRF + Ollama/Groq
     </p>
 </div>
 """, unsafe_allow_html=True)
