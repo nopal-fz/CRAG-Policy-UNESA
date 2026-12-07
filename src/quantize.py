@@ -15,7 +15,10 @@ def quantize_enabled() -> bool:
 
 
 def quantize_linear(module: torch.nn.Module) -> torch.nn.Module:
-    return torch.quantization.quantize_dynamic(module, {torch.nn.Linear}, dtype=torch.qint8)
+    # inplace avoids keeping a full-precision copy alive next to the quantized one
+    module.eval()
+    with torch.no_grad():
+        return torch.quantization.quantize_dynamic(module, {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
 
 
 def maybe_quantize_embedder(embedder):
