@@ -207,6 +207,7 @@ LLM_PROVIDER=groq GROQ_API_KEY=... streamlit run app/streamlit_app.py
 | `MAX_QUESTIONS_PER_SESSION` | `0` (unlimited) | Protects a shared API quota on public demos |
 | `GATE_MIN_RERANK`, `GATE_MIN_COV` | `0`, `0` | CRAG gate thresholds; raise for stricter abstention (see Evaluation) |
 | `QUERY_TRANSFORM` | `0` | `1` = LLM query rewriting (3 extra calls per question) |
+| `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | unset | Trace every question to LangSmith and show a thumbs feedback widget |
 
 With Docker: `docker build -t crag-unesa .` then `docker run -p 8501:7860 -e LLM_PROVIDER=groq -e GROQ_API_KEY=... crag-unesa`.
 
@@ -219,6 +220,10 @@ LLM_PROVIDER = "groq"
 GROQ_API_KEY = "..."
 MAX_QUESTIONS_PER_SESSION = "15"
 ```
+
+### Observability
+
+With the LangSmith variables set, each question becomes one trace named `crag_question`: `crag_retrieve` (with `dense_search`, `bm25_search` and `rerank` under it) and the LLM call nest beneath it, so latency per stage, the chunk the LLM read and the raw model output are visible per question. Retrieval steps log chunk ids, sections and scores rather than full text (`src/tracing.py`). The thumbs widget under each answer is stored on that trace as `user_thumbs` feedback (1 = helpful, 0 = not). Without the variables every decorator is a no-op.
 
 `.github/workflows/container-check.yml` builds the Docker image on every push that touches the app and loads the page plus the retrieval stack inside it with `deploy/smoke_test.py`, which also reports memory use (about 1.5 GB with both models loaded). The app itself shows the page immediately and loads the models on the first question.
 

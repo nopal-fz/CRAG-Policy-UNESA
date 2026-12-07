@@ -4,6 +4,9 @@ from typing import List, Dict, Any, Optional, Tuple, TYPE_CHECKING
 from src.retrieval.hybrid_retriever import dense_search, bm25_search, merge_hybrid, rrf_fuse
 from src.utils.text_utils import content_keywords
 from src.retrieval.reranker import Reranker
+from langsmith import traceable
+
+from src.tracing import query_only, slim_crag_output
 
 if TYPE_CHECKING:  # avoid importing the Ollama client when query transform is off
     from src.retrieval.query_transform import QueryTransformer
@@ -32,6 +35,7 @@ def evidence_good(
     ok = (top_r >= min_rerank) and (cov >= min_cov)
     return ok, {"rerank_top": float(top_r), "coverage": float(cov)}
 
+@traceable(name="crag_retrieve", process_inputs=query_only, process_outputs=slim_crag_output)
 def crag_retrieve(
     question: str,
     client,

@@ -2,8 +2,10 @@ from typing import List, Dict, Any
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 from rank_bm25 import BM25Okapi
+from langsmith import traceable
 
 from src.utils.text_utils import tokenize_basic
+from src.tracing import query_only, slim_hits
 
 COLLECTION = "unesa_pedoman"
 
@@ -11,6 +13,7 @@ def build_bm25(chunks_payload: List[Dict[str, Any]]) -> BM25Okapi:
     corpus = [tokenize_basic(p["text"]) for p in chunks_payload]
     return BM25Okapi(corpus)
 
+@traceable(name="dense_search", process_inputs=query_only, process_outputs=slim_hits)
 def dense_search(
     client: QdrantClient,
     embedder: SentenceTransformer,
@@ -35,6 +38,7 @@ def dense_search(
         })
     return out
 
+@traceable(name="bm25_search", process_inputs=query_only, process_outputs=slim_hits)
 def bm25_search(
     bm25: BM25Okapi,
     chunks_payload: List[Dict[str, Any]],

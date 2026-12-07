@@ -18,6 +18,8 @@ from src.retrieval.reranker import Reranker
 from src.retrieval.query_transform import QueryTransformer
 from src.retrieval.crag import crag_retrieve
 from src.generation.ollama_generate import OllamaAnswerer
+from langsmith import Client as LangSmithClient, traceable
+from langsmith.run_helpers import get_current_run_tree
 
 
 st.set_page_config(page_title="Tanya Pedoman Akademik UNESA", layout="wide")
@@ -55,6 +57,8 @@ MIN_COV = float(os.getenv("GATE_MIN_COV", "0"))
 # Off by default: with the gate at 0 the first attempt (the original question) always
 # passes, so the extra variants were never used and only cost 3 LLM calls.
 USE_QUERY_TRANSFORM = os.getenv("QUERY_TRANSFORM", "0").strip().lower() in {"1", "true", "yes"}
+# LangSmith: traces are sent only when both are set; the thumbs feedback widget follows
+TRACING_ON = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and bool(os.getenv("LANGSMITH_API_KEY"))
 
 
 def _load_script(name: str):
@@ -120,6 +124,41 @@ def rujukan_str(p):
     if bab and sec:
         return f"{bab} – {sec} ({pages})"
     return f"{bab or 'Pendahuluan'} ({pages})"
+
+
+@traceable(
+    name="crag_question",
+    process_inputs=lambda d: {"question": d["question"], "model": d["model"]},
+    process_outputs=lambda o: {
+        "answer": o["answer"],
+        "used_chunk": o["top"][0]["payload"].get("text", "") if o["top"] else "",
+        "sources": [rujukan_str(h["payload"]) for h in o["top"]],
+    },
+)
+def run_question(question: str, model: str, components, qt, answerer):
+    """One user question = one LangSmith trace: retrieval steps and the LLM call nest under it."""
+    client, embedder, reranker, chunks_payload, bm25 = components
+    top, debug = crag_retrieve(
+        question=question,
+        client=client,
+        embedder=embedder,
+        chunks_payload=chunks_payload,
+        bm25=bm25,
+        reranker=reranker,
+        qt=qt if USE_QUERY_TRANSFORM else None,
+        min_rerank=MIN_RERANK,
+        min_cov=MIN_COV,
+    )
+    answer = answerer.answer(question, top)
+    run = get_current_run_tree()
+    return {"answer": answer, "top": top, "debug": debug, "run_id": str(run.id) if run else None}
+
+
+def send_feedback(run_id: str, score: int) -> None:
+    try:
+        LangSmithClient().create_feedback(run_id, key="user_thumbs", score=score)
+    except Exception as e:  # feedback must never break the app
+        st.toast(f"Feedback tidak terkirim: {e}")
 
 
 EXAMPLES = [
@@ -195,22 +234,11 @@ if question:
             with st.spinner("Menyiapkan model dan indeks. Ini cuma terjadi sekali, sekitar 1 sampai 2 menit..."):
                 load_retrieval()
             warm["ready"] = True
-        client, embedder, reranker, chunks_payload, bm25 = load_retrieval()
+        components = load_retrieval()
         qt, answerer = load_llm(llm_model)
         with st.spinner("Mencari di pedoman dan menyusun jawaban..."):
-            top, debug = crag_retrieve(
-                question=question,
-                client=client,
-                embedder=embedder,
-                chunks_payload=chunks_payload,
-                bm25=bm25,
-                reranker=reranker,
-                qt=qt if USE_QUERY_TRANSFORM else None,
-                min_rerank=MIN_RERANK,
-                min_cov=MIN_COV,
-            )
-            ans = answerer.answer(question, top)
-        st.session_state["result"] = {"question": question, "answer": ans, "top": top, "debug": debug}
+            out = run_question(question, llm_model, components, qt, answerer)
+        st.session_state["result"] = {"question": question, **out}
 
 result = st.session_state.get("result")
 if result:
@@ -229,6 +257,16 @@ if result:
                 st.markdown(body)  # st.markdown escapes HTML, so model output is safe to render
                 if ref:
                     st.markdown(f'<span class="cite">Rujukan: {html_escape(ref)}</span>', unsafe_allow_html=True)
+        if TRACING_ON and result.get("run_id"):
+            rid = result["run_id"]
+            c_q, c_fb = st.columns([3, 1], vertical_alignment="center")
+            c_q.caption("Jawabannya membantu?")
+            with c_fb:
+                vote = st.feedback("thumbs", key=f"fb-{rid}")
+            if vote is not None and st.session_state.get("fb_sent") != rid:
+                send_feedback(rid, int(vote))  # st.feedback thumbs: 1 = up, 0 = down
+                st.session_state["fb_sent"] = rid
+                st.toast("Terima kasih, feedback tercatat.")
 
     with col_src:
         st.markdown('<div class="section-label">Sumber dari pedoman</div>', unsafe_allow_html=True)
