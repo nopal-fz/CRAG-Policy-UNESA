@@ -114,7 +114,7 @@ def main() -> int:
                 for c in chunks]
 
     embedder = SentenceTransformer(EMBED_MODEL)
-    client = QdrantClient(":memory:")
+    client = QdrantClient(location=":memory:")
     index_chunks(client, embedder, chunks)
     bm25 = build_bm25(payloads)
     rerank_models = [RERANK_MODEL] + (ABLATION_RERANKERS if args.ablation else [])

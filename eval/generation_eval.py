@@ -101,7 +101,7 @@ def main() -> int:
     payloads = [{k: c.get(k) for k in ("chunk_id", "bab", "section", "subsection", "page_start", "page_end", "text")}
                 for c in chunks]
     embedder = SentenceTransformer(EMBED_MODEL)
-    client = QdrantClient(":memory:")
+    client = QdrantClient(location=":memory:")
     index_chunks(client, embedder, chunks)
     bm25 = build_bm25(payloads)
     reranker = Reranker(RERANK_MODEL, device=None)

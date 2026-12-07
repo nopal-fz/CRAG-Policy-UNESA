@@ -13,7 +13,7 @@ ENV HOME=/home/user \
 WORKDIR /home/user/app
 
 COPY --chown=user deploy/requirements-app.txt deploy/requirements-app.txt
-RUN pip install --no-cache-dir --user torch --index-url https://download.pytorch.org/whl/cpu \
+RUN pip install --no-cache-dir --user torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir --user -r deploy/requirements-app.txt
 
 COPY --chown=user . .

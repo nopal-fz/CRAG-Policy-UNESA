@@ -1,9 +1,11 @@
-streamlit
-qdrant-client
-sentence-transformers
-rank-bm25
-pdfplumber
+# Pinned to the versions verified by .github/workflows/container-check.yml (Python 3.11)
+streamlit==1.68.0
+qdrant-client==1.20.0
+sentence-transformers==6.3.0
+transformers==5.26.0
+rank-bm25==0.2.2
+pdfplumber==0.11.11
 tqdm
-langchain-core
-langchain-groq
-langchain-ollama
+langchain-core==1.9.2
+langchain-groq==1.2.1
+langchain-ollama==1.2.0

@@ -1,4 +1,4 @@
 # CPU-only PyTorch keeps installs small (also what Streamlit Community Cloud installs)
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch
+torch==2.15.0
 -r deploy/requirements-app.txt

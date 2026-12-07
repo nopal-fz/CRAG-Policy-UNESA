@@ -284,7 +284,7 @@ def load_retrieval():
     if qdrant_url:
         client = QdrantClient(url=qdrant_url)  # expects an index built by src/indexing/index_qdrant.py
     else:
-        client = QdrantClient(":memory:")  # the corpus is small enough to index at startup
+        client = QdrantClient(location=":memory:")  # the corpus is small enough to index at startup
         index_chunks(client, embedder, chunks)
 
     chunks_payload = [{
