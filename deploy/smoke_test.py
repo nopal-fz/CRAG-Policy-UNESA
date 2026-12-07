@@ -15,4 +15,7 @@ if at.exception:
     for e in at.exception:
         print(e.value, file=sys.stderr)
     sys.exit(1)
-print("app loaded without errors")
+import resource
+
+peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+print(f"app loaded without errors; peak RSS {peak_mb:.0f} MB")
