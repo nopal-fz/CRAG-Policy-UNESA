@@ -76,7 +76,7 @@ def _secrets_to_env(keys) -> None:
             os.environ[key] = str(secrets[key]).strip()
 
 
-_secrets_to_env(["LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT"])
+_secrets_to_env(["LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT", "LANGSMITH_WORKSPACE_ID"])
 # LangSmith: traces are sent only when both are set; the thumbs feedback widget follows
 TRACING_ON = os.getenv("LANGSMITH_TRACING", "").strip().lower() == "true" and bool(os.getenv("LANGSMITH_API_KEY"))
 
@@ -175,20 +175,21 @@ def run_question(question: str, model: str, components, qt, answerer):
 
 
 @st.cache_resource
-def _langsmith_client(api_key: str, api_url: str):
-    return LangSmithClient(api_key=api_key, api_url=api_url or None)
+def _langsmith_client(api_key: str, api_url: str, workspace_id: str = ""):
+    return LangSmithClient(api_key=api_key, api_url=api_url or None, workspace_id=workspace_id or None)
 
 
 def langsmith_client():
     """Explicit client from secrets/env, cached per key so an edited key takes effect at once."""
-    return _langsmith_client(os.getenv("LANGSMITH_API_KEY", ""), os.getenv("LANGSMITH_ENDPOINT", ""))
+    return _langsmith_client(os.getenv("LANGSMITH_API_KEY", ""), os.getenv("LANGSMITH_ENDPOINT", ""),
+                             os.getenv("LANGSMITH_WORKSPACE_ID", ""))
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def langsmith_status(api_key: str, api_url: str) -> str:
+def langsmith_status(api_key: str, api_url: str, workspace_id: str = "") -> str:
     """Cheap authenticated call so the settings panel can say whether the key is accepted."""
     try:
-        next(iter(_langsmith_client(api_key, api_url).list_projects(limit=1)), None)
+        next(iter(_langsmith_client(api_key, api_url, workspace_id).list_projects(limit=1)), None)
         return "key diterima"
     except Exception as e:
         return f"key ditolak atau tidak bisa terhubung ({type(e).__name__})"
@@ -346,7 +347,7 @@ with c_set:
             key = os.getenv("LANGSMITH_API_KEY", "")
             st.caption(
                 f"LangSmith tracing: aktif · key {key[:8]}… ({len(key)} karakter) · "
-                f"{langsmith_status(key, os.getenv('LANGSMITH_ENDPOINT', ''))}"
+                f"{langsmith_status(key, os.getenv('LANGSMITH_ENDPOINT', ''), os.getenv('LANGSMITH_WORKSPACE_ID', ''))}"
             )
         else:
             st.caption("LangSmith tracing: nonaktif")
