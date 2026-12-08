@@ -19,7 +19,7 @@ from src.retrieval.query_transform import QueryTransformer
 from src.retrieval.crag import crag_retrieve
 from src.generation.ollama_generate import OllamaAnswerer
 from langsmith import Client as LangSmithClient, traceable
-from langsmith.run_helpers import get_current_run_tree
+from langsmith.run_helpers import get_current_run_tree, tracing_context
 
 
 st.set_page_config(page_title="Tanya Pedoman Akademik UNESA", layout="wide")
@@ -173,9 +173,15 @@ def run_question(question: str, model: str, components, qt, answerer):
     return {"answer": answer, "top": top, "debug": debug, "run_id": str(run.id) if run else None}
 
 
+@st.cache_resource
+def langsmith_client():
+    """Explicit client from env/secrets, so tracing does not depend on LangSmith's cached env check."""
+    return LangSmithClient(api_key=os.getenv("LANGSMITH_API_KEY"), api_url=os.getenv("LANGSMITH_ENDPOINT") or None)
+
+
 def send_feedback(run_id: str, score: int) -> None:
     try:
-        LangSmithClient().create_feedback(run_id, key="user_thumbs", score=score)
+        langsmith_client().create_feedback(run_id, key="user_thumbs", score=score)
     except Exception as e:  # feedback must never break the app
         st.toast(f"Feedback tidak terkirim: {e}")
 
@@ -256,7 +262,12 @@ if question:
         components = load_retrieval()
         qt, answerer = load_llm(llm_model)
         with st.spinner("Mencari di pedoman dan menyusun jawaban..."):
-            out = run_question(question, llm_model, components, qt, answerer)
+            if TRACING_ON:
+                with tracing_context(enabled=True, client=langsmith_client(),
+                                     project_name=os.getenv("LANGSMITH_PROJECT") or "crag-unesa-demo"):
+                    out = run_question(question, llm_model, components, qt, answerer)
+            else:
+                out = run_question(question, llm_model, components, qt, answerer)
         st.session_state["result"] = {"question": question, **out}
 
 result = st.session_state.get("result")
@@ -316,3 +327,4 @@ with c_set:
     with st.popover("Pengaturan", use_container_width=True):
         st.text_input(f"Model ({PROVIDER})", value=default_model(), key="llm_model")
         st.toggle("Tampilkan detail retrieval", key="show_debug")
+        st.caption(f"LangSmith tracing: {'aktif' if TRACING_ON else 'nonaktif'}")
