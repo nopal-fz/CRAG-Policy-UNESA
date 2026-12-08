@@ -57,8 +57,27 @@ MIN_COV = float(os.getenv("GATE_MIN_COV", "0"))
 # Off by default: with the gate at 0 the first attempt (the original question) always
 # passes, so the extra variants were never used and only cost 3 LLM calls.
 USE_QUERY_TRANSFORM = os.getenv("QUERY_TRANSFORM", "0").strip().lower() in {"1", "true", "yes"}
+
+
+def _secrets_to_env(keys) -> None:
+    """Copy Streamlit secrets into os.environ when missing.
+
+    Streamlit Community Cloud exports root-level secrets as env vars only when the app
+    process starts, so secrets added while it runs are visible in st.secrets but not to
+    os.getenv or the LangSmith client until a reboot.
+    """
+    try:
+        secrets = dict(st.secrets)
+    except Exception:  # no secrets file (local runs)
+        return
+    for key in keys:
+        if key in secrets and not os.getenv(key):
+            os.environ[key] = str(secrets[key])
+
+
+_secrets_to_env(["LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT"])
 # LangSmith: traces are sent only when both are set; the thumbs feedback widget follows
-TRACING_ON = os.getenv("LANGSMITH_TRACING", "").lower() == "true" and bool(os.getenv("LANGSMITH_API_KEY"))
+TRACING_ON = os.getenv("LANGSMITH_TRACING", "").strip().lower() == "true" and bool(os.getenv("LANGSMITH_API_KEY"))
 
 
 def _load_script(name: str):
