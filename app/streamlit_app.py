@@ -63,16 +63,17 @@ def _secrets_to_env(keys) -> None:
     """Copy Streamlit secrets into os.environ when missing.
 
     Streamlit Community Cloud exports root-level secrets as env vars only when the app
-    process starts, so secrets added while it runs are visible in st.secrets but not to
-    os.getenv or the LangSmith client until a reboot.
+    process starts, so secrets added or edited while it runs are visible in st.secrets
+    but not to os.getenv or the LangSmith client until a reboot.
     """
     try:
         secrets = dict(st.secrets)
     except Exception:  # no secrets file (local runs)
         return
     for key in keys:
-        if key in secrets and not os.getenv(key):
-            os.environ[key] = str(secrets[key])
+        if key in secrets:
+            # secrets win: env vars may hold a value from before the secret was edited
+            os.environ[key] = str(secrets[key]).strip()
 
 
 _secrets_to_env(["LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT"])
@@ -174,9 +175,23 @@ def run_question(question: str, model: str, components, qt, answerer):
 
 
 @st.cache_resource
+def _langsmith_client(api_key: str, api_url: str):
+    return LangSmithClient(api_key=api_key, api_url=api_url or None)
+
+
 def langsmith_client():
-    """Explicit client from env/secrets, so tracing does not depend on LangSmith's cached env check."""
-    return LangSmithClient(api_key=os.getenv("LANGSMITH_API_KEY"), api_url=os.getenv("LANGSMITH_ENDPOINT") or None)
+    """Explicit client from secrets/env, cached per key so an edited key takes effect at once."""
+    return _langsmith_client(os.getenv("LANGSMITH_API_KEY", ""), os.getenv("LANGSMITH_ENDPOINT", ""))
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def langsmith_status(api_key: str, api_url: str) -> str:
+    """Cheap authenticated call so the settings panel can say whether the key is accepted."""
+    try:
+        next(iter(_langsmith_client(api_key, api_url).list_projects(limit=1)), None)
+        return "key diterima"
+    except Exception as e:
+        return f"key ditolak atau tidak bisa terhubung ({type(e).__name__})"
 
 
 def send_feedback(run_id: str, score: int) -> None:
@@ -327,4 +342,11 @@ with c_set:
     with st.popover("Pengaturan", use_container_width=True):
         st.text_input(f"Model ({PROVIDER})", value=default_model(), key="llm_model")
         st.toggle("Tampilkan detail retrieval", key="show_debug")
-        st.caption(f"LangSmith tracing: {'aktif' if TRACING_ON else 'nonaktif'}")
+        if TRACING_ON:
+            key = os.getenv("LANGSMITH_API_KEY", "")
+            st.caption(
+                f"LangSmith tracing: aktif · key {key[:8]}… ({len(key)} karakter) · "
+                f"{langsmith_status(key, os.getenv('LANGSMITH_ENDPOINT', ''))}"
+            )
+        else:
+            st.caption("LangSmith tracing: nonaktif")
